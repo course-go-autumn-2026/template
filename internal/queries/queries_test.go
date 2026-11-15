@@ -83,7 +83,8 @@ func TestQueriesGetTrip(t *testing.T) {
 			setupRow: func() *fakeRow { return rowFromTrip(expected) },
 			want: domain.NewDomainTrip(
 				expected.ID, expected.UserID, expected.DriverID,
-				expected.StartLatitude, expected.StartLongitude, expected.EndLatitude, expected.EndLongitude,
+				domain.NewDomainCoordinates(expected.StartLatitude, expected.StartLongitude),
+				domain.NewDomainCoordinates(expected.EndLatitude, expected.EndLongitude),
 				expected.Price,
 				domain.StatusActive,
 				expected.StartedAt,
@@ -138,7 +139,8 @@ func TestQueriesGetTrip(t *testing.T) {
 func TestQueriesInsertTrip(t *testing.T) {
 	created := domain.NewDomainTrip(
 		testTripID, testUser, testDriver,
-		1.5, 2.5, 3.5, 4.5,
+		domain.NewDomainCoordinates(1.5, 2.5),
+		domain.NewDomainCoordinates(3.5, 4.5),
 		700,
 		domain.StatusActive,
 		time.Date(2026, 11, 10, 11, 0, 0, 0, time.UTC),
@@ -149,7 +151,8 @@ func TestQueriesInsertTrip(t *testing.T) {
 		ctrl := gomock.NewController(t)
 		db := NewMockDBTX(ctrl)
 		db.EXPECT().Exec(gomock.Any(), gomock.Any(), created.ID, created.UserID, created.DriverID,
-			created.StartLatitude, created.StartLongitude, created.EndLatitude, created.EndLongitude,
+			created.StartCoordinates.Latitude, created.StartCoordinates.Longitude,
+			created.EndCoordinates.Latitude, created.EndCoordinates.Longitude,
 			created.Price, string(created.Status), created.StartedAt,
 		).Return(pgconn.CommandTag{}, nil)
 
@@ -204,7 +207,7 @@ func TestQueriesStatusChangeAndUpdate(t *testing.T) {
 		finish := time.Date(2026, 11, 10, 16, 0, 0, 0, time.UTC)
 		updated := domain.NewDomainTrip(
 			testTripID, uuid.Nil(), uuid.Nil(),
-			0, 0, 0, 0,
+			domain.Coordinates{}, domain.Coordinates{},
 			0,
 			domain.StatusCompleted,
 			time.Time{},

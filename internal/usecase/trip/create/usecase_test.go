@@ -112,7 +112,7 @@ func TestUseCaseCreate(t *testing.T) {
 
 			input := domain.NewDomainTrip(
 				uuid.Nil(), uuid.NewV7(), uuid.NewV7(),
-				0, 0, 0, 0,
+				domain.Coordinates{}, domain.Coordinates{},
 				1500,
 				"",
 				time.Time{},

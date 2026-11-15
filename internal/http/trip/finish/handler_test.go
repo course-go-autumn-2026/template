@@ -30,7 +30,7 @@ func TestHandlerFinishTrip(t *testing.T) {
 					func(_ context.Context, _ uuid.UUID, at time.Time) (trip.Trip, error) {
 						return trip.NewDomainTrip(
 							tripID, uuid.Nil(), uuid.Nil(),
-							0, 0, 0, 0,
+							trip.Coordinates{}, trip.Coordinates{},
 							1200,
 							trip.StatusCompleted,
 							time.Date(2026, 11, 10, 12, 0, 0, 0, time.UTC),

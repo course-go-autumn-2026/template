@@ -16,7 +16,7 @@ func TestRepositoryDelegation(t *testing.T) {
 	tripID := uuid.NewV7()
 	stored := domain.NewDomainTrip(
 		tripID, uuid.NewV7(), uuid.NewV7(),
-		0, 0, 0, 0,
+		domain.Coordinates{}, domain.Coordinates{},
 		900,
 		domain.StatusActive,
 		time.Date(2026, 11, 10, 10, 0, 0, 0, time.UTC),

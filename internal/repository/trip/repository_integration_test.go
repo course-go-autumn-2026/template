@@ -125,7 +125,8 @@ func newRepository(t *testing.T) (*Repository, *postgres.Database, *transaction.
 func testTrip(id, userID, driverID uuid.UUID) trip.Trip {
 	return trip.NewDomainTrip(
 		id, userID, driverID,
-		59.93, 30.31, 60.01, 30.26,
+		trip.NewDomainCoordinates(59.93, 30.31),
+		trip.NewDomainCoordinates(60.01, 30.26),
 		1450,
 		trip.StatusActive,
 		time.Now().UTC().Truncate(time.Millisecond),
@@ -171,6 +172,24 @@ func countHistory(t *testing.T, db *postgres.Database, tripID uuid.UUID) int {
 	return n
 }
 
+func assertTripEqual(t *testing.T, want, got trip.Trip) {
+	t.Helper()
+
+	if want.ID != got.ID || want.UserID != got.UserID || want.DriverID != got.DriverID || want.StartCoordinates != got.StartCoordinates ||
+		want.EndCoordinates != got.EndCoordinates || want.Price != got.Price || want.Status != got.Status {
+		t.Errorf("trip = %+v, want %+v", got, want)
+	}
+	if !want.StartedAt.Equal(got.StartedAt) {
+		t.Errorf("started_at = %v, want %v", got.StartedAt, want.StartedAt)
+	}
+	switch {
+	case want.FinishedAt == nil && got.FinishedAt != nil:
+		t.Errorf("finished_at = %v, want nil", got.FinishedAt)
+	case want.FinishedAt != nil && (got.FinishedAt == nil || !got.FinishedAt.Equal(*want.FinishedAt)):
+		t.Errorf("finished_at = %v, want %v", got.FinishedAt, want.FinishedAt)
+	}
+}
+
 func TestRepositoryRoundTrip(t *testing.T) {
 	repo, db, _ := newRepository(t)
 
@@ -189,25 +208,7 @@ func TestRepositoryRoundTrip(t *testing.T) {
 		t.Fatalf("Get: %v", err)
 	}
 
-	if got.ID != created.ID || got.UserID != userID || got.DriverID != driverID {
-		t.Fatalf("Get = %+v, want identity of %+v", got, created)
-	}
-	if got.StartLatitude != created.StartLatitude || got.StartLongitude != created.StartLongitude {
-		t.Errorf("start point = (%f, %f), want (%f, %f)",
-			got.StartLatitude, got.StartLongitude, created.StartLatitude, created.StartLongitude)
-	}
-	if got.Price != created.Price {
-		t.Errorf("price = %d, want %d", got.Price, created.Price)
-	}
-	if got.Status != trip.StatusActive {
-		t.Errorf("status = %q, want %q", got.Status, trip.StatusActive)
-	}
-	if !got.StartedAt.Equal(created.StartedAt) {
-		t.Errorf("started_at = %v, want %v", got.StartedAt, created.StartedAt)
-	}
-	if got.FinishedAt != nil {
-		t.Errorf("finished_at = %v, want nil", got.FinishedAt)
-	}
+	assertTripEqual(t, created, got)
 }
 
 func TestRepositoryFinishUpdate(t *testing.T) {
@@ -234,12 +235,8 @@ func TestRepositoryFinishUpdate(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Get after update: %v", err)
 	}
-	if got.Status != trip.StatusCompleted {
-		t.Errorf("status = %q, want %q", got.Status, trip.StatusCompleted)
-	}
-	if got.FinishedAt == nil || !got.FinishedAt.Equal(finishTime) {
-		t.Errorf("finished_at = %v, want %v", got.FinishedAt, finishTime)
-	}
+
+	assertTripEqual(t, created, got)
 }
 
 func TestRepositoryDriverBusy(t *testing.T) {

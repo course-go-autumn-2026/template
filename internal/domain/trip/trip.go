@@ -13,38 +13,47 @@ const (
 )
 
 type Trip struct {
-	ID             uuid.UUID
-	UserID         uuid.UUID
-	DriverID       uuid.UUID
-	StartLatitude  float64
-	StartLongitude float64
-	EndLatitude    float64
-	EndLongitude   float64
-	Price          int64
-	Status         Status
-	StartedAt      time.Time
-	FinishedAt     *time.Time
+	ID               uuid.UUID
+	UserID           uuid.UUID
+	DriverID         uuid.UUID
+	StartCoordinates Coordinates
+	EndCoordinates   Coordinates
+	Price            int64
+	Status           Status
+	StartedAt        time.Time
+	FinishedAt       *time.Time
+}
+
+type Coordinates struct {
+	Latitude  float64
+	Longitude float64
 }
 
 func NewDomainTrip(
-	ID, UserID, DriverID uuid.UUID,
-	StartLatitude, StartLongitude, EndLatitude, EndLongitude float64,
-	Price int64,
-	Status Status,
-	StartedAt time.Time,
-	FinishedAt *time.Time) Trip {
+	id, userID, driverID uuid.UUID,
+	start, end Coordinates,
+	price int64,
+	status Status,
+	startedAt time.Time,
+	finishedAt *time.Time,
+) Trip {
 	return Trip{
-		ID:             ID,
-		UserID:         UserID,
-		DriverID:       DriverID,
-		StartLatitude:  StartLatitude,
-		StartLongitude: StartLongitude,
-		EndLatitude:    EndLatitude,
-		EndLongitude:   EndLongitude,
-		Price:          Price,
-		Status:         Status,
-		StartedAt:      StartedAt,
-		FinishedAt:     FinishedAt,
+		ID:               id,
+		UserID:           userID,
+		DriverID:         driverID,
+		StartCoordinates: start,
+		EndCoordinates:   end,
+		Price:            price,
+		Status:           status,
+		StartedAt:        startedAt,
+		FinishedAt:       finishedAt,
+	}
+}
+
+func NewDomainCoordinates(latitude, longitude float64) Coordinates {
+	return Coordinates{
+		Latitude:  latitude,
+		Longitude: longitude,
 	}
 }
 

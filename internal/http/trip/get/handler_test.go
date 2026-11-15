@@ -18,7 +18,7 @@ func TestHandlerGetTrip(t *testing.T) {
 	tripID := uuid.NewV7()
 	found := trip.NewDomainTrip(
 		tripID, uuid.NewV7(), uuid.NewV7(),
-		0, 0, 0, 0,
+		trip.Coordinates{}, trip.Coordinates{},
 		1700,
 		trip.StatusActive,
 		time.Date(2026, 11, 10, 9, 30, 0, 0, time.UTC),
