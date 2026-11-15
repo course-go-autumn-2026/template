@@ -81,19 +81,14 @@ func TestQueriesGetTrip(t *testing.T) {
 		{
 			name:     "success maps row to domain",
 			setupRow: func() *fakeRow { return rowFromTrip(expected) },
-			want: domain.Trip{
-				ID:             expected.ID,
-				UserID:         expected.UserID,
-				DriverID:       expected.DriverID,
-				StartLatitude:  expected.StartLatitude,
-				StartLongitude: expected.StartLongitude,
-				EndLatitude:    expected.EndLatitude,
-				EndLongitude:   expected.EndLongitude,
-				Price:          expected.Price,
-				Status:         domain.StatusActive,
-				StartedAt:      expected.StartedAt,
-				FinishedAt:     expected.FinishedAt,
-			},
+			want: domain.NewDomainTrip(
+				expected.ID, expected.UserID, expected.DriverID,
+				expected.StartLatitude, expected.StartLongitude, expected.EndLatitude, expected.EndLongitude,
+				expected.Price,
+				domain.StatusActive,
+				expected.StartedAt,
+				expected.FinishedAt,
+			),
 		},
 		{
 			name:     "no rows mapped to ErrTripNotFound",
@@ -141,18 +136,14 @@ func TestQueriesGetTrip(t *testing.T) {
 }
 
 func TestQueriesInsertTrip(t *testing.T) {
-	created := domain.Trip{
-		ID:             testTripID,
-		UserID:         testUser,
-		DriverID:       testDriver,
-		StartLatitude:  1.5,
-		StartLongitude: 2.5,
-		EndLatitude:    3.5,
-		EndLongitude:   4.5,
-		Price:          700,
-		Status:         domain.StatusActive,
-		StartedAt:      time.Date(2026, 11, 10, 11, 0, 0, 0, time.UTC),
-	}
+	created := domain.NewDomainTrip(
+		testTripID, testUser, testDriver,
+		1.5, 2.5, 3.5, 4.5,
+		700,
+		domain.StatusActive,
+		time.Date(2026, 11, 10, 11, 0, 0, 0, time.UTC),
+		nil,
+	)
 
 	t.Run("success passes domain fields to db", func(t *testing.T) {
 		ctrl := gomock.NewController(t)
@@ -211,11 +202,14 @@ func TestQueriesStatusChangeAndUpdate(t *testing.T) {
 		ctrl := gomock.NewController(t)
 		db := NewMockDBTX(ctrl)
 		finish := time.Date(2026, 11, 10, 16, 0, 0, 0, time.UTC)
-		updated := domain.Trip{
-			ID:         testTripID,
-			Status:     domain.StatusCompleted,
-			FinishedAt: &finish,
-		}
+		updated := domain.NewDomainTrip(
+			testTripID, uuid.Nil(), uuid.Nil(),
+			0, 0, 0, 0,
+			0,
+			domain.StatusCompleted,
+			time.Time{},
+			&finish,
+		)
 		db.EXPECT().Exec(gomock.Any(), gomock.Any(), string(domain.StatusCompleted), &finish, gomock.Any(), testTripID.String()).
 			Return(pgconn.CommandTag{}, nil)
 

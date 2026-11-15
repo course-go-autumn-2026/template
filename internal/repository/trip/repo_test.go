@@ -14,14 +14,14 @@ import (
 
 func TestRepositoryDelegation(t *testing.T) {
 	tripID := uuid.NewV7()
-	stored := domain.Trip{
-		ID:        tripID,
-		UserID:    uuid.NewV7(),
-		DriverID:  uuid.NewV7(),
-		Price:     900,
-		Status:    domain.StatusActive,
-		StartedAt: time.Date(2026, 11, 10, 10, 0, 0, 0, time.UTC),
-	}
+	stored := domain.NewDomainTrip(
+		tripID, uuid.NewV7(), uuid.NewV7(),
+		0, 0, 0, 0,
+		900,
+		domain.StatusActive,
+		time.Date(2026, 11, 10, 10, 0, 0, 0, time.UTC),
+		nil,
+	)
 	dbErr := errors.New("storage failed")
 
 	tests := []struct {

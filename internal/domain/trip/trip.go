@@ -26,6 +26,28 @@ type Trip struct {
 	FinishedAt     *time.Time
 }
 
+func NewDomainTrip(
+	ID, UserID, DriverID uuid.UUID,
+	StartLatitude, StartLongitude, EndLatitude, EndLongitude float64,
+	Price int64,
+	Status Status,
+	StartedAt time.Time,
+	FinishedAt *time.Time) Trip {
+	return Trip{
+		ID:             ID,
+		UserID:         UserID,
+		DriverID:       DriverID,
+		StartLatitude:  StartLatitude,
+		StartLongitude: StartLongitude,
+		EndLatitude:    EndLatitude,
+		EndLongitude:   EndLongitude,
+		Price:          Price,
+		Status:         Status,
+		StartedAt:      StartedAt,
+		FinishedAt:     FinishedAt,
+	}
+}
+
 func (t *Trip) Finish(at time.Time) error {
 	if t.Status != StatusActive {
 		return ErrTripCompleted

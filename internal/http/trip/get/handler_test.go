@@ -16,14 +16,14 @@ import (
 
 func TestHandlerGetTrip(t *testing.T) {
 	tripID := uuid.NewV7()
-	found := trip.Trip{
-		ID:        tripID,
-		UserID:    uuid.NewV7(),
-		DriverID:  uuid.NewV7(),
-		Price:     1700,
-		Status:    trip.StatusActive,
-		StartedAt: time.Date(2026, 11, 10, 9, 30, 0, 0, time.UTC),
-	}
+	found := trip.NewDomainTrip(
+		tripID, uuid.NewV7(), uuid.NewV7(),
+		0, 0, 0, 0,
+		1700,
+		trip.StatusActive,
+		time.Date(2026, 11, 10, 9, 30, 0, 0, time.UTC),
+		nil,
+	)
 	urlPath := tripsPath + "/" + tripID.String()
 
 	tests := []struct {

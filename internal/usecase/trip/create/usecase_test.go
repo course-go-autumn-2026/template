@@ -110,11 +110,14 @@ func TestUseCaseCreate(t *testing.T) {
 
 			uc := New(repo, tx, metrics, logger)
 
-			input := domain.Trip{
-				UserID:   uuid.NewV7(),
-				DriverID: uuid.NewV7(),
-				Price:    1500,
-			}
+			input := domain.NewDomainTrip(
+				uuid.Nil(), uuid.NewV7(), uuid.NewV7(),
+				0, 0, 0, 0,
+				1500,
+				"",
+				time.Time{},
+				nil,
+			)
 
 			got, err := uc.Create(context.Background(), input)
 

@@ -123,18 +123,14 @@ func newRepository(t *testing.T) (*Repository, *postgres.Database, *transaction.
 }
 
 func testTrip(id, userID, driverID uuid.UUID) trip.Trip {
-	return trip.Trip{
-		ID:             id,
-		UserID:         userID,
-		DriverID:       driverID,
-		StartLatitude:  59.93,
-		StartLongitude: 30.31,
-		EndLatitude:    60.01,
-		EndLongitude:   30.26,
-		Price:          1450,
-		Status:         trip.StatusActive,
-		StartedAt:      time.Now().UTC().Truncate(time.Millisecond),
-	}
+	return trip.NewDomainTrip(
+		id, userID, driverID,
+		59.93, 30.31, 60.01, 30.26,
+		1450,
+		trip.StatusActive,
+		time.Now().UTC().Truncate(time.Millisecond),
+		nil,
+	)
 }
 
 func cleanupTrip(t *testing.T, db *postgres.Database, tripID uuid.UUID) {

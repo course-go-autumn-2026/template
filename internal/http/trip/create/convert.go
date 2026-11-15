@@ -3,6 +3,7 @@ package create
 import (
 	"fmt"
 	"net/http"
+	"time"
 	"uuid"
 
 	"github.com/oapi-codegen/runtime/types"
@@ -29,15 +30,19 @@ func respondWithError(err error) api.CreateTripResponseObject {
 }
 
 func toTripData(body api.CreateTripJSONRequestBody) trip.Trip {
-	return trip.Trip{
-		UserID:         uuid.UUID(body.UserId),
-		DriverID:       uuid.UUID(body.DriverId),
-		StartLatitude:  body.StartPoint.Latitude,
-		StartLongitude: body.StartPoint.Longitude,
-		EndLatitude:    body.EndPoint.Latitude,
-		EndLongitude:   body.EndPoint.Longitude,
-		Price:          body.Price,
-	}
+	return trip.NewDomainTrip(
+		uuid.Nil(),
+		uuid.UUID(body.UserId),
+		uuid.UUID(body.DriverId),
+		body.StartPoint.Latitude,
+		body.StartPoint.Longitude,
+		body.EndPoint.Latitude,
+		body.EndPoint.Longitude,
+		body.Price,
+		"",
+		time.Time{},
+		nil,
+	)
 }
 
 func toTripApi(t trip.Trip) api.Trip {

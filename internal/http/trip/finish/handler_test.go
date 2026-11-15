@@ -28,13 +28,14 @@ func TestHandlerFinishTrip(t *testing.T) {
 			setup: func(uc *Mockusecase) {
 				uc.EXPECT().Finish(gomock.Any(), tripID, gomock.Any()).DoAndReturn(
 					func(_ context.Context, _ uuid.UUID, at time.Time) (trip.Trip, error) {
-						return trip.Trip{
-							ID:         tripID,
-							Price:      1200,
-							Status:     trip.StatusCompleted,
-							StartedAt:  time.Date(2026, 11, 10, 12, 0, 0, 0, time.UTC),
-							FinishedAt: &at,
-						}, nil
+						return trip.NewDomainTrip(
+							tripID, uuid.Nil(), uuid.Nil(),
+							0, 0, 0, 0,
+							1200,
+							trip.StatusCompleted,
+							time.Date(2026, 11, 10, 12, 0, 0, 0, time.UTC),
+							&at,
+						), nil
 					},
 				)
 			},
