@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -39,27 +40,21 @@ func run() error {
 
 	app.Logger.Info("trip service started", "address", cfg.HTTPAddr)
 
+	var serveErr error
 	select {
 	case err := <-errCh:
-		if err != nil && err != http.ErrServerClosed {
-			return fmt.Errorf("serve HTTP: %w", err)
+		if err != nil && !errors.Is(err, http.ErrServerClosed) {
+			serveErr = fmt.Errorf("serve HTTP: %w", err)
 		}
-
-		return nil
 	case <-signalCtx.Done():
 		app.Logger.Info("shutting down")
-
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
-		defer cancel()
-
-		if err := app.Server.Shutdown(shutdownCtx); err != nil {
-			return fmt.Errorf("shutdown HTTP server: %w", err)
-		}
-
-		if err := app.Close(shutdownCtx); err != nil {
-			return fmt.Errorf("close dependencies: %w", err)
-		}
-
-		return nil
 	}
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
+	defer cancel()
+	shutdownErr := app.Server.Shutdown(shutdownCtx)
+	if shutdownErr != nil {
+		_ = app.Server.Close()
+	}
+	closeErr := app.Close(shutdownCtx)
+	return errors.Join(serveErr, shutdownErr, closeErr)
 }

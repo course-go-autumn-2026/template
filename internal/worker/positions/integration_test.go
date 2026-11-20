@@ -9,8 +9,19 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
+
+type countingDB struct {
+	pool  *pgxpool.Pool
+	calls int
+}
+
+func (db *countingDB) Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error) {
+	db.calls++
+	return db.pool.Query(ctx, sql, args...)
+}
 
 func TestScanBatchesAndQueueLimit(t *testing.T) {
 	url := os.Getenv("DATABASE_URL")
@@ -45,8 +56,12 @@ func TestScanBatchesAndQueueLimit(t *testing.T) {
 	defer func() { _, _ = db.Exec(ctx, `DELETE FROM trips WHERE id=ANY($1)`, []uuid.UUID{fresh, completed}) }()
 
 	p := makePool(t, 250, fakeGateway{make(chan uuid.UUID, 1)})
-	p.db = db
+	counted := &countingDB{pool: db}
+	p.db = counted
 	p.scan(ctx)
+	if counted.calls != 3 {
+		t.Fatalf("expected 3 batch queries, got %d", counted.calls)
+	}
 	if len(p.queue) != 250 {
 		t.Fatalf("expected 250 tasks, got %d", len(p.queue))
 	}
@@ -58,8 +73,12 @@ func TestScanBatchesAndQueueLimit(t *testing.T) {
 		seen[task.ID] = true
 	}
 	limited := makePool(t, 50, fakeGateway{make(chan uuid.UUID, 1)})
-	limited.db = db
+	limitedDB := &countingDB{pool: db}
+	limited.db = limitedDB
 	limited.scan(ctx)
+	if limitedDB.calls != 1 {
+		t.Fatalf("expected 1 batch query, got %d", limitedDB.calls)
+	}
 	if len(limited.queue) != 50 {
 		t.Fatalf("expected 50 tasks, got %d", len(limited.queue))
 	}

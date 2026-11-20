@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
@@ -30,8 +31,12 @@ type realTicker struct{ *time.Ticker }
 
 func (t realTicker) Chan() <-chan time.Time { return t.C }
 
+type queryer interface {
+	Query(context.Context, string, ...any) (pgx.Rows, error)
+}
+
 type Pool struct {
-	db                                  *pgxpool.Pool
+	db                                  queryer
 	gateway                             Gateway
 	logger                              *slog.Logger
 	tracer                              trace.Tracer
