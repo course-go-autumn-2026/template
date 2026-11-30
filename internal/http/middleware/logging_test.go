@@ -11,8 +11,10 @@ import (
 )
 
 const (
-	loggingListRoute = "/api/v1/trips"
-	loggingTripRoute = "/api/v1/trips/{tripId}"
+	loggingListRoute      = "/api/v1/trips"
+	loggingTripRoute      = "/api/v1/trips/{tripId}"
+	loggingRequestHandled = "request handled"
+	loggingRequestFailed  = "request failed"
 )
 
 func captureLogger() (*slog.Logger, *bytes.Buffer) {
@@ -62,8 +64,8 @@ func TestLoggingSingleRecordOnRequest(t *testing.T) {
 
 	record := singleRecord(t, buf)
 
-	if record["msg"] != "request handled" {
-		t.Errorf("msg = %v, want %q", record["msg"], "request handled")
+	if record["msg"] != loggingRequestHandled {
+		t.Errorf("msg = %v, want %q", record["msg"], loggingRequestHandled)
 	}
 	if record["method"] != "POST" {
 		t.Errorf("method = %v, want POST", record["method"])
@@ -105,10 +107,11 @@ func TestLoggingLevelByStatus(t *testing.T) {
 		name      string
 		status    int
 		wantLevel string
+		wantMsg   string
 	}{
-		{name: "success is info", status: http.StatusOK, wantLevel: "INFO"},
-		{name: "client error is info", status: http.StatusConflict, wantLevel: "INFO"},
-		{name: "server error is error", status: http.StatusInternalServerError, wantLevel: "ERROR"},
+		{name: "success is info", status: http.StatusOK, wantLevel: "INFO", wantMsg: loggingRequestHandled},
+		{name: "client error is info", status: http.StatusConflict, wantLevel: "INFO", wantMsg: loggingRequestHandled},
+		{name: "server error is error", status: http.StatusInternalServerError, wantLevel: "ERROR", wantMsg: loggingRequestFailed},
 	}
 
 	for _, tt := range tests {
@@ -128,6 +131,9 @@ func TestLoggingLevelByStatus(t *testing.T) {
 
 			if record["level"] != tt.wantLevel {
 				t.Errorf("level = %v, want %v", record["level"], tt.wantLevel)
+			}
+			if record["msg"] != tt.wantMsg {
+				t.Errorf("msg = %v, want %q", record["msg"], tt.wantMsg)
 			}
 		})
 	}

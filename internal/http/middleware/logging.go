@@ -20,16 +20,19 @@ func Logging(log *slog.Logger) func(http.Handler) http.Handler {
 				route = "unmatched"
 			}
 
-			level := slog.LevelInfo
-			if recorder.status >= http.StatusInternalServerError {
-				level = slog.LevelError
-			}
-
-			log.LogAttrs(r.Context(), level, "request handled",
+			attrs := []slog.Attr{
 				slog.String("method", r.Method),
 				slog.String("route", route),
 				slog.Int("status", recorder.status),
-				slog.Int64("duration_ms", time.Since(start).Milliseconds()))
+				slog.Int64("duration_ms", time.Since(start).Milliseconds()),
+			}
+
+			if recorder.status >= http.StatusInternalServerError {
+				log.LogAttrs(r.Context(), slog.LevelError, "request failed", attrs...)
+				return
+			}
+
+			log.LogAttrs(r.Context(), slog.LevelInfo, "request handled", attrs...)
 		})
 	}
 }
