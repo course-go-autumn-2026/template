@@ -40,9 +40,12 @@ func New(
 	})
 
 	r := chi.NewRouter()
-	r.Use(middlewarepkg.Recover(log))
+	// Recover должен быть внутри Tracing и Logging: тогда паника превращается
+	// в обычный 500-ответ, и внешние middleware успевают записать лог,
+	// статус спана и метрики.
 	r.Use(middlewarepkg.Tracing(tp, mp))
 	r.Use(middlewarepkg.Logging(log))
+	r.Use(middlewarepkg.Recover(log))
 	r.Use(h.StrictJSONBody)
 
 	api.HandlerWithOptions(strictHandler, api.ChiServerOptions{
