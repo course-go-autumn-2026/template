@@ -13,6 +13,11 @@ import (
 	"go.opentelemetry.io/otel/trace"
 )
 
+const (
+	tracingListRoute = "/api/v1/trips"
+	tracingTripRoute = "/api/v1/trips/{tripId}"
+)
+
 func TestTracingCreatesSpanNamedByTemplate(t *testing.T) {
 	recorder := tracetest.NewSpanRecorder()
 	tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
@@ -22,8 +27,8 @@ func TestTracingCreatesSpanNamedByTemplate(t *testing.T) {
 		w.WriteHeader(http.StatusCreated)
 	}))
 
-	req := httptest.NewRequest(http.MethodPost, tripsRouteTemplates, nil)
-	req.Pattern = tripsRouteTemplates
+	req := httptest.NewRequest(http.MethodPost, tracingListRoute, nil)
+	req.Pattern = tracingListRoute
 
 	handler.ServeHTTP(httptest.NewRecorder(), req)
 
@@ -53,8 +58,8 @@ func TestTracingContinuesIncomingTrace(t *testing.T) {
 
 	handler := Tracing(tp, mp)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
 
-	req := httptest.NewRequest(http.MethodGet, tripsRouteTemplates, nil)
-	req.Pattern = tripsRouteTemplates
+	req := httptest.NewRequest(http.MethodGet, tracingListRoute, nil)
+	req.Pattern = tracingListRoute
 	req.Header.Set("traceparent", "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01")
 
 	handler.ServeHTTP(httptest.NewRecorder(), req)
@@ -89,7 +94,7 @@ func TestTracingRecordsDurationMetric(t *testing.T) {
 	}))
 
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/trips/1", nil)
-	req.Pattern = tripsRouteTemplate
+	req.Pattern = tracingTripRoute
 
 	handler.ServeHTTP(httptest.NewRecorder(), req)
 
@@ -131,7 +136,7 @@ func TestTracingRecordsDurationMetric(t *testing.T) {
 						route = true
 
 						value := attr.Value.AsString()
-						if value != tripsRouteTemplate && value != "unmatched" {
+						if value != tracingTripRoute && value != "unmatched" {
 							t.Errorf("http.route = %q, want template or unmatched", value)
 						}
 					case "http.request.method":

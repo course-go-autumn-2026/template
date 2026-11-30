@@ -8,6 +8,8 @@ import (
 	"testing"
 )
 
+const metricsTripRoute = "/api/v1/trips/{tripId}"
+
 type fakeActiveRequests struct {
 	started  []string
 	finished []string
@@ -33,7 +35,7 @@ func TestActiveRequestsRecordsStartStop(t *testing.T) {
 	metric := &fakeActiveRequests{}
 
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/trips/1", nil)
-	req.Pattern = tripsRouteTemplate
+	req.Pattern = metricsTripRoute
 
 	ActiveRequests(metric)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)

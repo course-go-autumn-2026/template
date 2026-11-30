@@ -10,6 +10,11 @@ import (
 	"testing"
 )
 
+const (
+	loggingListRoute = "/api/v1/trips"
+	loggingTripRoute = "/api/v1/trips/{tripId}"
+)
+
 func captureLogger() (*slog.Logger, *bytes.Buffer) {
 	var buf bytes.Buffer
 
@@ -49,8 +54,8 @@ func TestLoggingSingleRecordOnRequest(t *testing.T) {
 		w.WriteHeader(http.StatusCreated)
 	}))
 
-	req := httptest.NewRequest(http.MethodPost, tripsRouteTemplates, nil)
-	req.Pattern = tripsRouteTemplates
+	req := httptest.NewRequest(http.MethodPost, loggingListRoute, nil)
+	req.Pattern = loggingListRoute
 
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
@@ -63,7 +68,7 @@ func TestLoggingSingleRecordOnRequest(t *testing.T) {
 	if record["method"] != "POST" {
 		t.Errorf("method = %v, want POST", record["method"])
 	}
-	if record["route"] != tripsRouteTemplates {
+	if record["route"] != loggingListRoute {
 		t.Errorf("route = %v, want pattern", record["route"])
 	}
 	if record["status"] != float64(http.StatusCreated) {
@@ -84,13 +89,13 @@ func TestLoggingUsesTemplateNotRawPath(t *testing.T) {
 	}))
 
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/trips/"+rawPathValue, nil)
-	req.Pattern = tripsRouteTemplate
+	req.Pattern = loggingTripRoute
 
 	handler.ServeHTTP(httptest.NewRecorder(), req)
 
 	record := singleRecord(t, buf)
 
-	if record["route"] != tripsRouteTemplate {
+	if record["route"] != loggingTripRoute {
 		t.Errorf("route = %v, want template without %s", record["route"], rawPathValue)
 	}
 }
@@ -114,8 +119,8 @@ func TestLoggingLevelByStatus(t *testing.T) {
 				w.WriteHeader(tt.status)
 			}))
 
-			req := httptest.NewRequest(http.MethodGet, tripsRouteTemplates, nil)
-			req.Pattern = tripsRouteTemplates
+			req := httptest.NewRequest(http.MethodGet, loggingListRoute, nil)
+			req.Pattern = loggingListRoute
 
 			handler.ServeHTTP(httptest.NewRecorder(), req)
 
