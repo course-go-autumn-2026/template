@@ -13,6 +13,7 @@ import (
 	"time"
 	"uuid"
 
+	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
 	"github.com/testcontainers/testcontainers-go"
 	tcpostgres "github.com/testcontainers/testcontainers-go/modules/postgres"
@@ -34,8 +35,8 @@ func run(m *testing.M) int {
 
 	container, url, err := startPostgres(ctx)
 	if err != nil {
-		fmt.Printf("SKIP integration tests: %v (hint: %s)\n", err, integrationDBSetupHint)
-		return 0
+		fmt.Printf("integration tests setup failed: %v (hint: %s)\n", err, integrationDBSetupHint)
+		return -1
 	}
 	os.Setenv("DATABASE_URL", url)
 	defer func() { _ = container.Terminate(context.WithoutCancel(ctx)) }()
@@ -48,6 +49,7 @@ func startPostgres(ctx context.Context) (testcontainers.Container, string, error
 		tcpostgres.WithDatabase("tripgo"),
 		tcpostgres.WithUsername("tripgo"),
 		tcpostgres.WithPassword("tripgo"),
+		tcpostgres.BasicWaitStrategies(),
 	)
 	if err != nil {
 		return nil, "", fmt.Errorf("start postgres container: %w", err)
@@ -74,7 +76,7 @@ func migrate(ctx context.Context, url string) error {
 	}
 	defer db.Close()
 
-	migrationsDir := os.DirFS(filepath.Join("..", "..", "migrations"))
+	migrationsDir := os.DirFS(filepath.Join("..", "..", "..", "migrations"))
 	provider, err := goose.NewProvider(goose.DialectPostgres, db, migrationsDir)
 	if err != nil {
 		return fmt.Errorf("goose provider: %w", err)
@@ -237,6 +239,88 @@ func TestRepositoryFinishUpdate(t *testing.T) {
 	}
 
 	assertTripEqual(t, created, got)
+}
+
+func TestRepositoryConcurrentFinish(t *testing.T) {
+	repo, db, txManager := newRepository(t)
+
+	tripID := uuid.NewV7()
+	created := testTrip(tripID, uuid.NewV7(), uuid.NewV7())
+	cleanupTrip(t, db, tripID)
+
+	if err := repo.Save(context.Background(), created); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+
+	finishTime := time.Date(2026, 11, 10, 18, 0, 0, 0, time.UTC)
+	ready := make(chan struct{}, 2)
+	release := make(chan struct{})
+	results := make(chan error, 2)
+
+	finish := func() {
+		results <- txManager.Do(context.Background(), func(ctx context.Context) error {
+			tr, err := repo.Get(ctx, tripID)
+			ready <- struct{}{}
+			if err != nil {
+				return err
+			}
+
+			// Оба запроса должны прочитать active до того, как кто-то сделает UPDATE.
+			<-release
+
+			from := tr.Status
+			if err := tr.Finish(finishTime); err != nil {
+				return err
+			}
+			if err := repo.Update(ctx, tr); err != nil {
+				return err
+			}
+
+			return repo.SaveStatusChange(ctx, trip.StatusEvent{
+				TripID: tripID,
+				From:   &from,
+				To:     trip.StatusCompleted,
+				Reason: "trip finished",
+			})
+		})
+	}
+
+	go finish()
+	go finish()
+
+	for range 2 {
+		<-ready
+	}
+	close(release)
+
+	var succeeded, completed int
+	for range 2 {
+		err := <-results
+		switch {
+		case err == nil:
+			succeeded++
+		case errors.Is(err, trip.ErrTripCompleted):
+			completed++
+		default:
+			t.Fatalf("finish error = %v, want nil or ErrTripCompleted", err)
+		}
+	}
+
+	if succeeded != 1 || completed != 1 {
+		t.Fatalf("results = succeeded %d, completed %d; want 1 and 1", succeeded, completed)
+	}
+
+	if got := countHistory(t, db, tripID); got != 1 {
+		t.Errorf("history rows = %d, want 1", got)
+	}
+
+	got, err := repo.Get(context.Background(), tripID)
+	if err != nil {
+		t.Fatalf("Get after finish: %v", err)
+	}
+	if got.Status != trip.StatusCompleted {
+		t.Errorf("status = %q, want %q", got.Status, trip.StatusCompleted)
+	}
 }
 
 func TestRepositoryDriverBusy(t *testing.T) {

@@ -149,14 +149,21 @@ func (q *Queries) UpdateTrip(ctx context.Context, trip domain.Trip) error {
 		Set("status", string(trip.Status)).
 		Set("finished_at", trip.FinishedAt).
 		Set("updated_at", time.Now()).
-		Where(sq.Eq{"id": trip.ID.String()}).
+		Where(sq.Eq{
+			"id":     trip.ID.String(),
+			"status": string(domain.StatusActive),
+		}).
 		ToSql()
 	if err != nil {
 		return fmt.Errorf("build update trip: %w", err)
 	}
 
-	if _, err := q.db.Exec(qctx, sql, args...); err != nil {
+	tag, err := q.db.Exec(qctx, sql, args...)
+	if err != nil {
 		return fmt.Errorf("update trip: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return domain.ErrTripCompleted
 	}
 
 	return nil

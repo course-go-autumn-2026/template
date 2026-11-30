@@ -213,11 +213,32 @@ func TestQueriesStatusChangeAndUpdate(t *testing.T) {
 			time.Time{},
 			&finish,
 		)
-		db.EXPECT().Exec(gomock.Any(), gomock.Any(), string(domain.StatusCompleted), &finish, gomock.Any(), testTripID.String()).
-			Return(pgconn.CommandTag{}, nil)
+		db.EXPECT().Exec(gomock.Any(), gomock.Any(), string(domain.StatusCompleted), &finish, gomock.Any(), testTripID.String(), string(domain.StatusActive)).
+			Return(pgconn.NewCommandTag("UPDATE 1"), nil)
 
 		if err := New(db, time.Second).UpdateTrip(context.Background(), updated); err != nil {
 			t.Fatalf("UpdateTrip: %v", err)
+		}
+	})
+
+	t.Run("UpdateTrip returns ErrTripCompleted when no active row", func(t *testing.T) {
+		ctrl := gomock.NewController(t)
+		db := NewMockDBTX(ctrl)
+		finish := time.Date(2026, 11, 10, 16, 0, 0, 0, time.UTC)
+		updated := domain.RestoreTrip(
+			testTripID, uuid.Nil(), uuid.Nil(),
+			domain.Coordinates{}, domain.Coordinates{},
+			0,
+			domain.StatusCompleted,
+			time.Time{},
+			&finish,
+		)
+		db.EXPECT().Exec(gomock.Any(), gomock.Any(), string(domain.StatusCompleted), &finish, gomock.Any(), testTripID.String(), string(domain.StatusActive)).
+			Return(pgconn.NewCommandTag("UPDATE 0"), nil)
+
+		err := New(db, time.Second).UpdateTrip(context.Background(), updated)
+		if !errors.Is(err, domain.ErrTripCompleted) {
+			t.Fatalf("UpdateTrip error = %v, want ErrTripCompleted", err)
 		}
 	})
 

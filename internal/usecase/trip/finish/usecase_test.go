@@ -93,6 +93,15 @@ func TestUseCaseFinish(t *testing.T) {
 			wantErr: domain.ErrTripCompleted,
 		},
 		{
+			name: "concurrent completion propagates without status event",
+			setup: func(t *testing.T, repo *MocktripRepository, tx *MocktxManager) {
+				tx.EXPECT().Do(gomock.Any(), gomock.Any()).DoAndReturn(delegateInTx)
+				repo.EXPECT().Get(gomock.Any(), tripID).Return(activeTrip, nil)
+				repo.EXPECT().Update(gomock.Any(), gomock.Any()).Return(domain.ErrTripCompleted)
+			},
+			wantErr: domain.ErrTripCompleted,
+		},
+		{
 			name: "update error propagates",
 			setup: func(t *testing.T, repo *MocktripRepository, tx *MocktxManager) {
 				tx.EXPECT().Do(gomock.Any(), gomock.Any()).DoAndReturn(delegateInTx)
