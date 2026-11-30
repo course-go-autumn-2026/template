@@ -4,12 +4,13 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/exaring/otelpgx"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"go.opentelemetry.io/otel/metric"
+	"go.opentelemetry.io/otel/metric/noop"
 	"go.opentelemetry.io/otel/trace"
+	tracenoop "go.opentelemetry.io/otel/trace/noop"
 
 	"github.com/isOdin-l/HSE_GolangCourse.git/internal/config"
 	transaction "github.com/isOdin-l/HSE_GolangCourse.git/internal/infra/postgres/transaction"
@@ -19,18 +20,33 @@ type Database struct {
 	pool *pgxpool.Pool
 }
 
-type PoolOption func(*pgxpool.Config)
+type options struct {
+	tracerProvider trace.TracerProvider
+	meterProvider  metric.MeterProvider
+}
 
-func WithOtelTracer(tp trace.TracerProvider, mp metric.MeterProvider) PoolOption {
-	return func(cfg *pgxpool.Config) {
-		cfg.ConnConfig.Tracer = otelpgx.NewTracer(
-			otelpgx.WithTracerProvider(tp),
-			otelpgx.WithMeterProvider(mp),
-		)
+type Option func(*options)
+
+func WithOtel(tp trace.TracerProvider, mp metric.MeterProvider) Option {
+	return func(o *options) {
+		o.tracerProvider = tp
+		o.meterProvider = mp
 	}
 }
 
-func New(ctx context.Context, cfg *config.DbConfig, opts ...PoolOption) (*Database, error) {
+func New(ctx context.Context, cfg *config.DbConfig, opts ...Option) (*Database, error) {
+	o := options{}
+	for _, opt := range opts {
+		opt(&o)
+	}
+
+	if o.tracerProvider == nil {
+		o.tracerProvider = tracenoop.NewTracerProvider()
+	}
+	if o.meterProvider == nil {
+		o.meterProvider = noop.NewMeterProvider()
+	}
+
 	poolConfig, err := pgxpool.ParseConfig(cfg.Url)
 	if err != nil {
 		return nil, err
@@ -40,9 +56,11 @@ func New(ctx context.Context, cfg *config.DbConfig, opts ...PoolOption) (*Databa
 	poolConfig.MaxConnLifetime = cfg.MaxConnLifeTime
 	poolConfig.PingTimeout = cfg.ConnectTimeout
 
-	for _, opt := range opts {
-		opt(poolConfig)
+	tracer, err := newTracer(o.tracerProvider, o.meterProvider)
+	if err != nil {
+		return nil, fmt.Errorf("init db tracer: %w", err)
 	}
+	poolConfig.ConnConfig.Tracer = tracer
 
 	pingCtx, cancelPing := context.WithTimeout(ctx, cfg.ConnectTimeout)
 	defer cancelPing()
@@ -57,9 +75,7 @@ func New(ctx context.Context, cfg *config.DbConfig, opts ...PoolOption) (*Databa
 		return nil, fmt.Errorf("ping PostgreSQL: %w", err)
 	}
 
-	return &Database{
-		pool: pool,
-	}, nil
+	return &Database{pool: pool}, nil
 }
 
 func (d *Database) Pool() *pgxpool.Pool {

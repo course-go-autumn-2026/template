@@ -61,7 +61,7 @@ func New(ctx context.Context, cfg config.Config) (*App, error) {
 	}
 
 	database, err := postgres.New(ctx, &cfg.DbConfig,
-		postgres.WithOtelTracer(tel.TracerProvider, tel.MeterProvider))
+		postgres.WithOtel(tel.TracerProvider, tel.MeterProvider))
 	if err != nil {
 		return nil, err
 	}

@@ -17,6 +17,12 @@ import (
 	"github.com/pressly/goose/v3"
 	"github.com/testcontainers/testcontainers-go"
 	tcpostgres "github.com/testcontainers/testcontainers-go/modules/postgres"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
 	"github.com/isOdin-l/HSE_GolangCourse.git/internal/config"
 	"github.com/isOdin-l/HSE_GolangCourse.git/internal/domain/trip"
@@ -89,7 +95,15 @@ func migrate(ctx context.Context, url string) error {
 
 const integrationDBSetupHint = "integration tests need Docker (testcontainers starts a disposable postgres:17-alpine)"
 
+const tripsCollection = "trips"
+
 func newDatabase(t *testing.T) (*postgres.Database, *transaction.TransactionManager) {
+	t.Helper()
+
+	return newDatabaseWithOptions(t)
+}
+
+func newDatabaseWithOptions(t *testing.T, opts ...postgres.Option) (*postgres.Database, *transaction.TransactionManager) {
 	t.Helper()
 
 	url := os.Getenv("DATABASE_URL")
@@ -106,7 +120,7 @@ func newDatabase(t *testing.T) (*postgres.Database, *transaction.TransactionMana
 		QueryTimeout:    3 * time.Second,
 	}
 
-	database, err := postgres.New(context.Background(), cfg)
+	database, err := postgres.New(context.Background(), cfg, opts...)
 	if err != nil {
 		t.Fatalf("connect to PostgreSQL: %v (hint: %s)", err, integrationDBSetupHint)
 	}
@@ -211,6 +225,135 @@ func TestRepositoryRoundTrip(t *testing.T) {
 	}
 
 	assertTripEqual(t, created, got)
+}
+
+func TestDatabaseInstrumentation(t *testing.T) {
+	spanRecorder := tracetest.NewSpanRecorder()
+	tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(spanRecorder))
+
+	metricReader := sdkmetric.NewManualReader()
+	mp := sdkmetric.NewMeterProvider(sdkmetric.WithReader(metricReader))
+
+	db, _ := newDatabaseWithOptions(t, postgres.WithOtel(tp, mp))
+
+	ctx, parentSpan := tp.Tracer("test").Start(context.Background(), "request")
+	defer parentSpan.End()
+
+	var count int
+	if err := db.QueryRow(ctx, "SELECT count(*) FROM trips").Scan(&count); err != nil {
+		t.Fatalf("select trips: %v", err)
+	}
+
+	if _, err := db.Exec(ctx, "SELECT * FROM missing_table"); err == nil {
+		t.Fatal("select missing_table error = nil, want error")
+	}
+
+	spans := spanRecorder.Ended()
+
+	selectSpan := findSpan(t, spans, "db.collection.name", tripsCollection)
+	assertSpanAttribute(t, selectSpan, "db.operation.name", "SELECT")
+
+	errorSpan := findSpan(t, spans, "db.collection.name", "missing_table")
+	if errorSpan.Status().Code != codes.Error {
+		t.Errorf("error span status = %v, want Error", errorSpan.Status().Code)
+	}
+	if value, ok := spanAttribute(errorSpan, "error.type"); !ok || value == "" {
+		t.Error("error span has no error.type")
+	}
+
+	var metrics metricdata.ResourceMetrics
+	if err := metricReader.Collect(ctx, &metrics); err != nil {
+		t.Fatalf("collect metrics: %v", err)
+	}
+
+	var tripsPoint, missingPoint bool
+	for _, point := range dbDurationPoints(t, metrics) {
+		collection, _ := point.Attributes.Value(attribute.Key("db.collection.name"))
+		operation, _ := point.Attributes.Value(attribute.Key("db.operation.name"))
+		errorType, _ := point.Attributes.Value(attribute.Key("error.type"))
+
+		switch collection.AsString() {
+		case tripsCollection:
+			tripsPoint = true
+			if operation.AsString() != "SELECT" {
+				t.Errorf("trips operation = %q, want SELECT", operation.AsString())
+			}
+			if errorType.AsString() != "" {
+				t.Errorf("trips error.type = %q, want empty", errorType.AsString())
+			}
+		case "missing_table":
+			missingPoint = true
+			if errorType.AsString() == "" {
+				t.Error("missing_table error.type is empty")
+			}
+		}
+	}
+
+	if !tripsPoint {
+		t.Error("metric point for trips not found")
+	}
+	if !missingPoint {
+		t.Error("metric point for missing_table not found")
+	}
+}
+
+func spanAttribute(span sdktrace.ReadOnlySpan, key string) (string, bool) {
+	for _, attr := range span.Attributes() {
+		if string(attr.Key) == key {
+			return attr.Value.AsString(), true
+		}
+	}
+
+	return "", false
+}
+
+func findSpan(t *testing.T, spans []sdktrace.ReadOnlySpan, key, value string) sdktrace.ReadOnlySpan {
+	t.Helper()
+
+	for _, span := range spans {
+		if got, ok := spanAttribute(span, key); ok && got == value {
+			return span
+		}
+	}
+
+	t.Fatalf("span with %s=%q not found", key, value)
+
+	return nil
+}
+
+func assertSpanAttribute(t *testing.T, span sdktrace.ReadOnlySpan, key, want string) {
+	t.Helper()
+
+	got, ok := spanAttribute(span, key)
+	if !ok {
+		t.Fatalf("span attribute %q not found", key)
+	}
+	if got != want {
+		t.Errorf("span attribute %q = %q, want %q", key, got, want)
+	}
+}
+
+func dbDurationPoints(t *testing.T, metrics metricdata.ResourceMetrics) []metricdata.HistogramDataPoint[float64] {
+	t.Helper()
+
+	for _, scope := range metrics.ScopeMetrics {
+		for _, metric := range scope.Metrics {
+			if metric.Name != "db.client.operation.duration" {
+				continue
+			}
+
+			histogram, ok := metric.Data.(metricdata.Histogram[float64])
+			if !ok {
+				t.Fatalf("metric data = %T, want Histogram", metric.Data)
+			}
+
+			return histogram.DataPoints
+		}
+	}
+
+	t.Fatal("db.client.operation.duration was not recorded")
+
+	return nil
 }
 
 func TestRepositoryFinishUpdate(t *testing.T) {
