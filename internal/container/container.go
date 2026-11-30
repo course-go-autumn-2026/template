@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"time"
 
 	"github.com/isOdin-l/HSE_GolangCourse.git/internal/config"
 	appHttp "github.com/isOdin-l/HSE_GolangCourse.git/internal/http"
@@ -36,8 +35,6 @@ type App struct {
 
 	telemetry *telemetry.Telemetry
 	database  *postgres.Database
-
-	flushTelemetryTimeout time.Duration
 }
 
 func New(ctx context.Context, cfg config.Config) (*App, error) {
@@ -100,26 +97,16 @@ func New(ctx context.Context, cfg config.Config) (*App, error) {
 		HTTPServer: httpServer,
 		telemetry:  tel,
 		database:   database,
-
-		flushTelemetryTimeout: cfg.FlushTimeout,
 	}, nil
 }
 
 func (a *App) GracefulShutdown(ctx context.Context) error {
-	err := a.HTTPServer.Shutdown(ctx)
 	errs := make([]error, 0, 3)
-	errs = append(errs, err)
+	errs = append(errs, a.HTTPServer.Shutdown(ctx))
 
 	a.database.Close()
 
-	rest := ctx
-	if ctx.Err() != nil {
-		var cancel context.CancelFunc
-		rest, cancel = context.WithTimeout(context.Background(), a.flushTelemetryTimeout)
-		defer cancel()
-	}
-
-	errs = append(errs, a.telemetry.Shutdown(rest))
+	errs = append(errs, a.telemetry.Shutdown())
 
 	return errors.Join(errs...)
 }

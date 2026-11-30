@@ -18,11 +18,11 @@ import (
 	"github.com/isOdin-l/HSE_GolangCourse.git/internal/config"
 )
 
-const flushTimeout = 5 * time.Second
-
 type Telemetry struct {
 	TracerProvider *sdktrace.TracerProvider
 	MeterProvider  *metric.MeterProvider
+
+	flushTimeout time.Duration
 }
 
 func InitFromConfig(ctx context.Context, cfg config.TelemetryConfig) (*Telemetry, error) {
@@ -64,17 +64,22 @@ func InitFromConfig(ctx context.Context, cfg config.TelemetryConfig) (*Telemetry
 	return &Telemetry{
 		TracerProvider: tracerProvider,
 		MeterProvider:  meterProvider,
+		flushTimeout:   cfg.FlushTimeout,
 	}, nil
 }
 
-func (t *Telemetry) Shutdown(ctx context.Context) error {
-	shutdownCtx, cancel := context.WithTimeout(ctx, flushTimeout)
+func (t *Telemetry) Shutdown() error {
+	shutdownCtx, cancel := t.shutdownContext()
 	defer cancel()
 
 	return errors.Join(
 		t.TracerProvider.Shutdown(shutdownCtx),
 		t.MeterProvider.Shutdown(shutdownCtx),
 	)
+}
+
+func (t *Telemetry) shutdownContext() (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.Background(), t.flushTimeout)
 }
 
 func checkProtocol(protocol string) error {
