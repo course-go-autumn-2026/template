@@ -1,6 +1,7 @@
 package trip
 
 import (
+	"errors"
 	"time"
 	"uuid"
 )
@@ -29,7 +30,24 @@ type Coordinates struct {
 	Longitude float64
 }
 
-func NewDomainTrip(
+func NewTrip(
+	userID, driverID uuid.UUID,
+	start, end Coordinates,
+	price int64,
+) Trip {
+	return Trip{
+		ID:               uuid.NewV7(),
+		UserID:           userID,
+		DriverID:         driverID,
+		StartCoordinates: start,
+		EndCoordinates:   end,
+		Price:            price,
+		Status:           StatusActive,
+		StartedAt:        time.Now().UTC(),
+	}
+}
+
+func RestoreTrip(
 	id, userID, driverID uuid.UUID,
 	start, end Coordinates,
 	price int64,
@@ -50,7 +68,7 @@ func NewDomainTrip(
 	}
 }
 
-func NewDomainCoordinates(latitude, longitude float64) Coordinates {
+func NewCoordinates(latitude, longitude float64) Coordinates {
 	return Coordinates{
 		Latitude:  latitude,
 		Longitude: longitude,

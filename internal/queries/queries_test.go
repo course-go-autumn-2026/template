@@ -81,10 +81,10 @@ func TestQueriesGetTrip(t *testing.T) {
 		{
 			name:     "success maps row to domain",
 			setupRow: func() *fakeRow { return rowFromTrip(expected) },
-			want: domain.NewDomainTrip(
+			want: domain.RestoreTrip(
 				expected.ID, expected.UserID, expected.DriverID,
-				domain.NewDomainCoordinates(expected.StartLatitude, expected.StartLongitude),
-				domain.NewDomainCoordinates(expected.EndLatitude, expected.EndLongitude),
+				domain.NewCoordinates(expected.StartLatitude, expected.StartLongitude),
+				domain.NewCoordinates(expected.EndLatitude, expected.EndLongitude),
 				expected.Price,
 				domain.StatusActive,
 				expected.StartedAt,
@@ -137,10 +137,10 @@ func TestQueriesGetTrip(t *testing.T) {
 }
 
 func TestQueriesInsertTrip(t *testing.T) {
-	created := domain.NewDomainTrip(
+	created := domain.RestoreTrip(
 		testTripID, testUser, testDriver,
-		domain.NewDomainCoordinates(1.5, 2.5),
-		domain.NewDomainCoordinates(3.5, 4.5),
+		domain.NewCoordinates(1.5, 2.5),
+		domain.NewCoordinates(3.5, 4.5),
 		700,
 		domain.StatusActive,
 		time.Date(2026, 11, 10, 11, 0, 0, 0, time.UTC),
@@ -205,7 +205,7 @@ func TestQueriesStatusChangeAndUpdate(t *testing.T) {
 		ctrl := gomock.NewController(t)
 		db := NewMockDBTX(ctrl)
 		finish := time.Date(2026, 11, 10, 16, 0, 0, 0, time.UTC)
-		updated := domain.NewDomainTrip(
+		updated := domain.RestoreTrip(
 			testTripID, uuid.Nil(), uuid.Nil(),
 			domain.Coordinates{}, domain.Coordinates{},
 			0,

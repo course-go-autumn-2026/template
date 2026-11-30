@@ -20,6 +20,16 @@ func TestUseCaseCreate(t *testing.T) {
 	storageErr := errors.New("storage failed")
 	historyErr := errors.New("history failed")
 
+	input := domain.RestoreTrip(
+		uuid.NewV7(), uuid.NewV7(), uuid.NewV7(),
+		domain.Coordinates{Latitude: 59.93, Longitude: 30.31},
+		domain.Coordinates{Latitude: 60.01, Longitude: 30.26},
+		1500,
+		domain.StatusActive,
+		time.Date(2026, 11, 10, 12, 0, 0, 0, time.UTC),
+		nil,
+	)
+
 	tests := []struct {
 		name    string
 		setup   func(t *testing.T, repo *Mockrepository, tx *MocktxManager)
@@ -32,25 +42,22 @@ func TestUseCaseCreate(t *testing.T) {
 
 				callOrder := make([]string, 0, 2)
 
-				repo.EXPECT().Save(gomock.Any(), gomock.Any()).DoAndReturn(
+				repo.EXPECT().Save(gomock.Any(), input).DoAndReturn(
 					func(_ context.Context, trip domain.Trip) error {
-						if trip.Status != domain.StatusActive {
-							t.Errorf("Save status = %q, want %q", trip.Status, domain.StatusActive)
-						}
-						if trip.ID == uuid.Nil() {
-							t.Error("Save trip id is zero")
-						}
-						if trip.StartedAt.IsZero() {
-							t.Error("Save trip started_at is zero")
-						}
 						callOrder = append(callOrder, "save")
 						return nil
 					},
 				).Times(1)
 				repo.EXPECT().SaveStatusChange(gomock.Any(), gomock.Any()).DoAndReturn(
 					func(_ context.Context, event domain.StatusEvent) error {
-						if event.To != domain.StatusActive {
-							t.Errorf("SaveStatusChange to = %q, want %q", event.To, domain.StatusActive)
+						if event.TripID != input.ID {
+							t.Errorf("SaveStatusChange trip_id = %v, want %v", event.TripID, input.ID)
+						}
+						if event.From != nil {
+							t.Errorf("SaveStatusChange from = %v, want nil for initial transition", event.From)
+						}
+						if event.To != input.Status {
+							t.Errorf("SaveStatusChange to = %q, want %q", event.To, input.Status)
 						}
 						if event.Reason == "" {
 							t.Error("SaveStatusChange reason is empty")
@@ -71,7 +78,7 @@ func TestUseCaseCreate(t *testing.T) {
 			name: "driver busy stops status event and propagates",
 			setup: func(t *testing.T, repo *Mockrepository, tx *MocktxManager) {
 				tx.EXPECT().Do(gomock.Any(), gomock.Any()).DoAndReturn(delegateInTx)
-				repo.EXPECT().Save(gomock.Any(), gomock.Any()).Return(domain.ErrDriverBusy)
+				repo.EXPECT().Save(gomock.Any(), input).Return(domain.ErrDriverBusy)
 			},
 			wantErr: domain.ErrDriverBusy,
 		},
@@ -79,7 +86,7 @@ func TestUseCaseCreate(t *testing.T) {
 			name: "repository error propagates",
 			setup: func(t *testing.T, repo *Mockrepository, tx *MocktxManager) {
 				tx.EXPECT().Do(gomock.Any(), gomock.Any()).DoAndReturn(delegateInTx)
-				repo.EXPECT().Save(gomock.Any(), gomock.Any()).Return(storageErr)
+				repo.EXPECT().Save(gomock.Any(), input).Return(storageErr)
 			},
 			wantErr: storageErr,
 		},
@@ -87,7 +94,7 @@ func TestUseCaseCreate(t *testing.T) {
 			name: "status event error propagates",
 			setup: func(t *testing.T, repo *Mockrepository, tx *MocktxManager) {
 				tx.EXPECT().Do(gomock.Any(), gomock.Any()).DoAndReturn(delegateInTx)
-				repo.EXPECT().Save(gomock.Any(), gomock.Any()).Return(nil)
+				repo.EXPECT().Save(gomock.Any(), input).Return(nil)
 				repo.EXPECT().SaveStatusChange(gomock.Any(), gomock.Any()).Return(historyErr)
 			},
 			wantErr: historyErr,
@@ -110,32 +117,14 @@ func TestUseCaseCreate(t *testing.T) {
 
 			uc := New(repo, tx, metrics, logger)
 
-			input := domain.NewDomainTrip(
-				uuid.Nil(), uuid.NewV7(), uuid.NewV7(),
-				domain.Coordinates{}, domain.Coordinates{},
-				1500,
-				"",
-				time.Time{},
-				nil,
-			)
-
 			got, err := uc.Create(context.Background(), input)
 
 			if tt.wantErr == nil {
 				if err != nil {
 					t.Fatalf("Create error = %v, want nil", err)
 				}
-				if got.ID == uuid.Nil() {
-					t.Error("created trip id is zero")
-				}
-				if got.Status != domain.StatusActive {
-					t.Errorf("created trip status = %q, want %q", got.Status, domain.StatusActive)
-				}
-				if got.StartedAt.IsZero() || got.StartedAt.After(time.Now()) {
-					t.Errorf("created trip started_at = %v, want now-ish", got.StartedAt)
-				}
-				if got.UserID != input.UserID || got.DriverID != input.DriverID || got.Price != input.Price {
-					t.Errorf("created trip = %+v, input = %+v", got, input)
+				if got != input {
+					t.Errorf("Create returned = %+v, want %+v", got, input)
 				}
 			} else if !errors.Is(err, tt.wantErr) {
 				t.Fatalf("Create error = %v, want %v", err, tt.wantErr)

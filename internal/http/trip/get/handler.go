@@ -24,11 +24,12 @@ func (h *Handler) GetTrip(ctx context.Context, request api.GetTripRequestObject)
 	if err != nil {
 		urlPath := location(id)
 		status, problem := domainerror.Problem(urlPath, err)
-		if status == http.StatusNotFound {
+		switch status {
+		case http.StatusNotFound:
 			return api.GetTrip404ApplicationProblemPlusJSONResponse{TripNotFoundApplicationProblemPlusJSONResponse: api.TripNotFoundApplicationProblemPlusJSONResponse(problem)}, nil
+		default:
+			return api.GetTrip500ApplicationProblemPlusJSONResponse{InternalErrorApplicationProblemPlusJSONResponse: api.InternalErrorApplicationProblemPlusJSONResponse(problem)}, nil
 		}
-
-		return api.GetTrip500ApplicationProblemPlusJSONResponse{InternalErrorApplicationProblemPlusJSONResponse: api.InternalErrorApplicationProblemPlusJSONResponse(problem)}, nil
 	}
 
 	return api.GetTrip200JSONResponse(toTripApi(t)), nil

@@ -28,7 +28,7 @@ func TestHandlerFinishTrip(t *testing.T) {
 			setup: func(uc *Mockusecase) {
 				uc.EXPECT().Finish(gomock.Any(), tripID, gomock.Any()).DoAndReturn(
 					func(_ context.Context, _ uuid.UUID, at time.Time) (trip.Trip, error) {
-						return trip.NewDomainTrip(
+						return trip.RestoreTrip(
 							tripID, uuid.Nil(), uuid.Nil(),
 							trip.Coordinates{}, trip.Coordinates{},
 							1200,

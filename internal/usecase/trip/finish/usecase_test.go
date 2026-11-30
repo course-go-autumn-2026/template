@@ -21,7 +21,7 @@ func TestUseCaseFinish(t *testing.T) {
 	historyErr := errors.New("history failed")
 	finishTime := time.Date(2026, 11, 10, 13, 0, 0, 0, time.UTC)
 	tripID := uuid.NewV7()
-	activeTrip := domain.NewDomainTrip(
+	activeTrip := domain.RestoreTrip(
 		tripID, uuid.NewV7(), uuid.NewV7(),
 		domain.Coordinates{}, domain.Coordinates{},
 		2000,

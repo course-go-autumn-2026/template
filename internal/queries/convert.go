@@ -22,10 +22,10 @@ type dbTrip struct {
 }
 
 func (t dbTrip) toDomain() domain.Trip {
-	return domain.NewDomainTrip(
+	return domain.RestoreTrip(
 		t.ID, t.UserID, t.DriverID,
-		domain.NewDomainCoordinates(t.StartLatitude, t.StartLongitude),
-		domain.NewDomainCoordinates(t.EndLatitude, t.EndLongitude),
+		domain.NewCoordinates(t.StartLatitude, t.StartLongitude),
+		domain.NewCoordinates(t.EndLatitude, t.EndLongitude),
 		t.Price,
 		domain.Status(t.Status),
 		t.StartedAt,

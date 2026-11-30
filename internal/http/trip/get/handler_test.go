@@ -16,7 +16,7 @@ import (
 
 func TestHandlerGetTrip(t *testing.T) {
 	tripID := uuid.NewV7()
-	found := trip.NewDomainTrip(
+	found := trip.RestoreTrip(
 		tripID, uuid.NewV7(), uuid.NewV7(),
 		trip.Coordinates{}, trip.Coordinates{},
 		1700,

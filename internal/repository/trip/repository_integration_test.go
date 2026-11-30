@@ -123,10 +123,10 @@ func newRepository(t *testing.T) (*Repository, *postgres.Database, *transaction.
 }
 
 func testTrip(id, userID, driverID uuid.UUID) trip.Trip {
-	return trip.NewDomainTrip(
+	return trip.RestoreTrip(
 		id, userID, driverID,
-		trip.NewDomainCoordinates(59.93, 30.31),
-		trip.NewDomainCoordinates(60.01, 30.26),
+		trip.NewCoordinates(59.93, 30.31),
+		trip.NewCoordinates(60.01, 30.26),
 		1450,
 		trip.StatusActive,
 		time.Now().UTC().Truncate(time.Millisecond),

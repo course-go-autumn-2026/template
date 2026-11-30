@@ -2,8 +2,6 @@ package create
 
 import (
 	"context"
-	"time"
-	"uuid"
 
 	domain "github.com/isOdin-l/HSE_GolangCourse.git/internal/domain/trip"
 )
@@ -20,10 +18,6 @@ func New(repo repository, tx txManager, metrics tripMetrics, log eventLogger) *U
 }
 
 func (uc *UseCase) Create(ctx context.Context, trip domain.Trip) (domain.Trip, error) {
-	trip.ID = uuid.NewV7()
-	trip.Status = domain.StatusActive
-	trip.StartedAt = time.Now()
-
 	err := uc.tx.Do(ctx, func(ctx context.Context) error {
 		if err := uc.repo.Save(ctx, trip); err != nil {
 			return err
@@ -31,7 +25,7 @@ func (uc *UseCase) Create(ctx context.Context, trip domain.Trip) (domain.Trip, e
 
 		return uc.repo.SaveStatusChange(ctx, domain.StatusEvent{
 			TripID: trip.ID,
-			To:     domain.StatusActive,
+			To:     trip.Status,
 			Reason: "trip created",
 		})
 	})

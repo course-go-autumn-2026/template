@@ -14,7 +14,7 @@ import (
 
 func TestRepositoryDelegation(t *testing.T) {
 	tripID := uuid.NewV7()
-	stored := domain.NewDomainTrip(
+	stored := domain.RestoreTrip(
 		tripID, uuid.NewV7(), uuid.NewV7(),
 		domain.Coordinates{}, domain.Coordinates{},
 		900,

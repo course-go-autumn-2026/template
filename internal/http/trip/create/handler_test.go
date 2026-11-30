@@ -3,7 +3,6 @@ package create
 import (
 	"context"
 	"testing"
-	"time"
 	"uuid"
 
 	openapi "github.com/oapi-codegen/runtime/types"
@@ -19,6 +18,16 @@ func TestHandlerCreateTrip(t *testing.T) {
 	userID := uuid.NewV7()
 	driverID := uuid.NewV7()
 
+	validBody := func() *api.CreateTripJSONRequestBody {
+		return &api.CreateTripJSONRequestBody{
+			UserId:     openapi.UUID(userID),
+			DriverId:   openapi.UUID(driverID),
+			StartPoint: api.Coordinates{Latitude: 59.93, Longitude: 30.31},
+			EndPoint:   api.Coordinates{Latitude: 60.01, Longitude: 30.26},
+			Price:      1450,
+		}
+	}
+
 	tests := []struct {
 		name  string
 		setup func(t *testing.T, uc *Mockusecase)
@@ -31,21 +40,11 @@ func TestHandlerCreateTrip(t *testing.T) {
 				uc.EXPECT().Create(gomock.Any(), gomock.Any()).DoAndReturn(
 					func(_ context.Context, tr trip.Trip) (trip.Trip, error) {
 						tr.ID = tripID
-						tr.Status = trip.StatusActive
-						tr.StartedAt = time.Now()
 						return tr, nil
 					},
 				)
 			},
-			req: api.CreateTripRequestObject{
-				Body: &api.CreateTripJSONRequestBody{
-					UserId:     openapi.UUID(userID),
-					DriverId:   openapi.UUID(driverID),
-					StartPoint: api.Coordinates{Latitude: 59.93, Longitude: 30.31},
-					EndPoint:   api.Coordinates{Latitude: 60.01, Longitude: 30.26},
-					Price:      1450,
-				},
-			},
+			req: api.CreateTripRequestObject{Body: validBody()},
 			check: func(t *testing.T, resp api.CreateTripResponseObject) {
 				created, ok := resp.(api.CreateTrip201JSONResponse)
 				if !ok {
@@ -71,7 +70,7 @@ func TestHandlerCreateTrip(t *testing.T) {
 			setup: func(t *testing.T, uc *Mockusecase) {
 				uc.EXPECT().Create(gomock.Any(), gomock.Any()).Return(trip.Trip{}, trip.ErrDriverBusy)
 			},
-			req: api.CreateTripRequestObject{Body: &api.CreateTripJSONRequestBody{}},
+			req: api.CreateTripRequestObject{Body: validBody()},
 			check: func(t *testing.T, resp api.CreateTripResponseObject) {
 				conflict, ok := resp.(api.CreateTrip409ApplicationProblemPlusJSONResponse)
 				if !ok {
