@@ -1,7 +1,6 @@
 package trip
 
 import (
-	"errors"
 	"time"
 	"uuid"
 )
@@ -84,9 +83,13 @@ func (t *Trip) Finish(at time.Time) error {
 	return nil
 }
 
+// StatusEvent описывает один переход статуса поездки.
 type StatusEvent struct {
 	TripID uuid.UUID
-	From   *Status
+	// Предыдущий статус. nil означает, что статуса ещё не было
+	// (создание поездки). Соответствует nullable-колонке from_status.
+	From *Status
+	// Новый статус. Задан всегда, соответствует NOT NULL to_status.
 	To     Status
 	Reason string
 }
