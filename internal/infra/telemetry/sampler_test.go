@@ -1,35 +1,51 @@
 package telemetry
 
 import (
-	"strings"
+	"context"
 	"testing"
+
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/trace"
 )
 
-const (
-	alwaysOnDescription   = "AlwaysOnSampler"
-	fullRatioDescription  = "TraceIDRatioBased{1}"
-	basicRatioSamplerName = "traceidratio"
+const ratioSampler = "traceidratio"
+
+var (
+	lowTraceID  = trace.TraceID{}
+	highTraceID = trace.TraceID{0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff}
 )
 
 func TestNewSampler(t *testing.T) {
+	sampledParent := parentContext(true)
+	unsampledParent := parentContext(false)
+	noParent := context.Background()
+
 	tests := []struct {
 		name    string
 		sampler string
 		args    string
-		want    string
+		parent  context.Context
+		traceID trace.TraceID
+		want    sdktrace.SamplingDecision
 		wantErr bool
 	}{
-		{name: "default is parentbased_always_on", sampler: "", want: alwaysOnDescription},
-		{name: "parentbased_always_on", sampler: "parentbased_always_on", want: alwaysOnDescription},
-		{name: "always_on", sampler: "ALWAYS_ON", want: alwaysOnDescription},
-		{name: "always_off", sampler: "always_off", want: "AlwaysOffSampler"},
-		{name: "parentbased_always_off", sampler: "parentbased_always_off", want: "AlwaysOffSampler"},
-		{name: "traceidratio full", sampler: basicRatioSamplerName, args: "1", want: fullRatioDescription},
-		{name: "traceidratio half", sampler: basicRatioSamplerName, args: "0.5", want: "TraceIDRatioBased{0.5}"},
-		{name: "traceidratio >1 clamps", sampler: basicRatioSamplerName, args: "42", want: fullRatioDescription},
-		{name: "traceidratio <0 clamps", sampler: basicRatioSamplerName, args: "-1", want: "TraceIDRatioBased{0}"},
-		{name: "traceidratio invalid defaults", sampler: basicRatioSamplerName, args: "abc", want: fullRatioDescription},
-		{name: "parentbased_traceidratio", sampler: "parentbased_traceidratio", args: "0.2", want: "TraceIDRatioBased{0.2}"},
+		{name: "default is parentbased_always_on", sampler: "", parent: noParent, traceID: highTraceID, want: sdktrace.RecordAndSample},
+		{name: "default follows unsampled parent", sampler: "", parent: unsampledParent, traceID: highTraceID, want: sdktrace.Drop},
+		{name: "always_on ignores unsampled parent", sampler: "ALWAYS_ON", parent: unsampledParent, traceID: highTraceID, want: sdktrace.RecordAndSample},
+		{name: "always_off ignores sampled parent", sampler: "always_off", parent: sampledParent, traceID: lowTraceID, want: sdktrace.Drop},
+		{name: "parentbased_always_on without parent", sampler: "parentbased_always_on", parent: noParent, traceID: highTraceID, want: sdktrace.RecordAndSample},
+		{name: "parentbased_always_on follows unsampled parent", sampler: "parentbased_always_on", parent: unsampledParent, traceID: highTraceID, want: sdktrace.Drop},
+		{name: "parentbased_always_off follows sampled parent", sampler: "parentbased_always_off", parent: sampledParent, traceID: lowTraceID, want: sdktrace.RecordAndSample},
+		{name: "parentbased_always_off without parent", sampler: "parentbased_always_off", parent: noParent, traceID: lowTraceID, want: sdktrace.Drop},
+		{name: "traceidratio 1 always samples", sampler: ratioSampler, args: "1", parent: noParent, traceID: highTraceID, want: sdktrace.RecordAndSample},
+		{name: "traceidratio 0 never samples", sampler: ratioSampler, args: "0", parent: noParent, traceID: lowTraceID, want: sdktrace.Drop},
+		{name: "traceidratio 0.5 low trace id", sampler: ratioSampler, args: "0.5", parent: noParent, traceID: lowTraceID, want: sdktrace.RecordAndSample},
+		{name: "traceidratio 0.5 high trace id", sampler: ratioSampler, args: "0.5", parent: noParent, traceID: highTraceID, want: sdktrace.Drop},
+		{name: "traceidratio >1 clamps to 1", sampler: ratioSampler, args: "42", parent: noParent, traceID: highTraceID, want: sdktrace.RecordAndSample},
+		{name: "traceidratio <0 clamps to 0", sampler: ratioSampler, args: "-1", parent: noParent, traceID: lowTraceID, want: sdktrace.Drop},
+		{name: "traceidratio invalid defaults to 1", sampler: ratioSampler, args: "abc", parent: noParent, traceID: highTraceID, want: sdktrace.RecordAndSample},
+		{name: "parentbased_traceidratio follows sampled parent", sampler: "parentbased_traceidratio", args: "0", parent: sampledParent, traceID: highTraceID, want: sdktrace.RecordAndSample},
+		{name: "parentbased_traceidratio without parent", sampler: "parentbased_traceidratio", args: "0", parent: noParent, traceID: lowTraceID, want: sdktrace.Drop},
 		{name: "unknown sampler", sampler: "custom_sampler", wantErr: true},
 	}
 
@@ -42,10 +58,32 @@ func TestNewSampler(t *testing.T) {
 			if err != nil {
 				return
 			}
-			if !strings.Contains(sampler.Description(), tt.want) {
-				t.Errorf("NewSampler(%q, %q) description = %q, want %q",
-					tt.sampler, tt.args, sampler.Description(), tt.want)
+
+			result := sampler.ShouldSample(sdktrace.SamplingParameters{
+				ParentContext: tt.parent,
+				TraceID:       tt.traceID,
+				Name:          "test",
+			})
+			if result.Decision != tt.want {
+				t.Errorf("NewSampler(%q, %q) decision = %v, want %v",
+					tt.sampler, tt.args, result.Decision, tt.want)
 			}
 		})
 	}
+}
+
+func parentContext(sampled bool) context.Context {
+	flags := trace.TraceFlags(0)
+	if sampled {
+		flags = trace.FlagsSampled
+	}
+
+	spanContext := trace.NewSpanContext(trace.SpanContextConfig{
+		TraceID:    trace.TraceID{1},
+		SpanID:     trace.SpanID{1},
+		TraceFlags: flags,
+		Remote:     true,
+	})
+
+	return trace.ContextWithSpanContext(context.Background(), spanContext)
 }

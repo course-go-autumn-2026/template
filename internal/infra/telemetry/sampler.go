@@ -17,9 +17,9 @@ func NewSampler(name, args string) (sdktrace.Sampler, error) {
 	case "":
 		return sdktrace.ParentBased(sdktrace.AlwaysSample()), nil
 	case "always_on":
-		return sdktrace.ParentBased(sdktrace.AlwaysSample()), nil
+		return sdktrace.AlwaysSample(), nil
 	case "always_off":
-		return sdktrace.ParentBased(sdktrace.NeverSample()), nil
+		return sdktrace.NeverSample(), nil
 	case "traceidratio":
 		return sdktrace.TraceIDRatioBased(ratio), nil
 	case "parentbased_always_on", "parentbased":
