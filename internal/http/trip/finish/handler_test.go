@@ -2,114 +2,148 @@ package finish
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 	"uuid"
 
+	"github.com/go-chi/chi/v5"
 	openapi "github.com/oapi-codegen/runtime/types"
 	"go.uber.org/mock/gomock"
 
 	api "github.com/isOdin-l/HSE_GolangCourse.git/api/generated"
 	"github.com/isOdin-l/HSE_GolangCourse.git/internal/domain/trip"
 	"github.com/isOdin-l/HSE_GolangCourse.git/internal/http/domainerror"
+	"github.com/isOdin-l/HSE_GolangCourse.git/internal/http/middleware"
 )
+
+type strictServer struct {
+	api.StrictServerInterface
+
+	handler *Handler
+}
+
+func (s strictServer) FinishTrip(ctx context.Context, req api.FinishTripRequestObject) (api.FinishTripResponseObject, error) {
+	return s.handler.FinishTrip(ctx, req)
+}
+
+func newRouter(h *Handler) http.Handler {
+	strict := api.NewStrictHandlerWithOptions(strictServer{handler: h}, nil, api.StrictHTTPServerOptions{
+		RequestErrorHandlerFunc:  writeInvalidRequest,
+		ResponseErrorHandlerFunc: writeInternalError,
+	})
+
+	r := chi.NewRouter()
+	api.HandlerWithOptions(strict, api.ChiServerOptions{
+		BaseRouter:       r,
+		ErrorHandlerFunc: writeInvalidRequest,
+	})
+
+	return r
+}
+
+func writeInvalidRequest(w http.ResponseWriter, r *http.Request, _ error) {
+	status, problem := domainerror.Invalid(r.URL.Path)
+	middleware.WriteProblem(w, status, problem)
+}
+
+func writeInternalError(w http.ResponseWriter, r *http.Request, _ error) {
+	status, problem := domainerror.Internal(r.URL.Path)
+	middleware.WriteProblem(w, status, problem)
+}
 
 func TestHandlerFinishTrip(t *testing.T) {
 	tripID := uuid.NewV7()
-	urlPath := tripsPath + "/" + tripID.String() + "/finish"
+	finishedAt := time.Date(2026, 11, 10, 12, 0, 0, 0, time.UTC)
+	path := "/api/v1/trips/" + tripID.String() + "/finish"
+
+	completed := trip.RestoreTrip(
+		tripID, uuid.NewV7(), uuid.NewV7(),
+		trip.Coordinates{}, trip.Coordinates{},
+		1200,
+		trip.StatusCompleted,
+		time.Date(2026, 11, 10, 9, 0, 0, 0, time.UTC),
+		&finishedAt,
+	)
 
 	tests := []struct {
 		name  string
 		setup func(uc *Mockusecase)
-		check func(t *testing.T, resp api.FinishTripResponseObject)
+		path  string
+		check func(t *testing.T, rec *httptest.ResponseRecorder)
 	}{
 		{
-			name: "success returns finished trip",
+			name: "success returns 200 with json",
 			setup: func(uc *Mockusecase) {
-				uc.EXPECT().Finish(gomock.Any(), tripID, gomock.Any()).DoAndReturn(
-					func(_ context.Context, _ uuid.UUID, at time.Time) (trip.Trip, error) {
-						return trip.RestoreTrip(
-							tripID, uuid.Nil(), uuid.Nil(),
-							trip.Coordinates{}, trip.Coordinates{},
-							1200,
-							trip.StatusCompleted,
-							time.Date(2026, 11, 10, 12, 0, 0, 0, time.UTC),
-							&at,
-						), nil
-					},
-				)
+				uc.EXPECT().Finish(gomock.Any(), tripID, gomock.Any()).Return(completed, nil)
 			},
-			check: func(t *testing.T, resp api.FinishTripResponseObject) {
-				done, ok := resp.(api.FinishTrip200JSONResponse)
-				if !ok {
-					t.Fatalf("response = %T, want FinishTrip200JSONResponse", resp)
+			path: path,
+			check: func(t *testing.T, rec *httptest.ResponseRecorder) {
+				if rec.Code != http.StatusOK {
+					t.Fatalf("status = %d, want %d", rec.Code, http.StatusOK)
 				}
-				if done.Id != openapi.UUID(tripID) {
-					t.Errorf("body id = %q, want %q", done.Id, tripID)
+				if ct := rec.Header().Get("Content-Type"); ct != "application/json" {
+					t.Errorf("content-type = %q, want application/json", ct)
 				}
-				if done.Status != api.Completed {
-					t.Errorf("body status = %q, want %q", done.Status, api.Completed)
+
+				var body api.Trip
+				if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+					t.Fatalf("decode body: %v", err)
+				}
+				if body.Id != openapi.UUID(tripID) {
+					t.Errorf("body id = %q, want %q", body.Id, tripID)
+				}
+				if body.Status != api.Completed {
+					t.Errorf("body status = %q, want %q", body.Status, api.Completed)
+				}
+				if body.FinishedAt == nil || !body.FinishedAt.Equal(finishedAt) {
+					t.Errorf("body finished_at = %v, want %v", body.FinishedAt, finishedAt)
 				}
 			},
 		},
 		{
-			name: "completed trip maps to 409",
+			name: "completed trip returns 409 problem",
 			setup: func(uc *Mockusecase) {
 				uc.EXPECT().Finish(gomock.Any(), tripID, gomock.Any()).Return(trip.Trip{}, trip.ErrTripCompleted)
 			},
-			check: func(t *testing.T, resp api.FinishTripResponseObject) {
-				conflict, ok := resp.(api.FinishTrip409ApplicationProblemPlusJSONResponse)
-				if !ok {
-					t.Fatalf("response = %T, want FinishTrip409ApplicationProblemPlusJSONResponse", resp)
-				}
-				wantStatus, wantProblem := domainerror.Problem(urlPath, trip.ErrTripCompleted)
-				if wantStatus != 409 {
-					t.Fatalf("mapping status = %d, want 409", wantStatus)
-				}
-				problem := conflict.TripCompletedApplicationProblemPlusJSONResponse
-				if problem.Code != wantProblem.Code || instanceMismatch(problem.Instance, urlPath) {
-					t.Errorf("conflict problem = %+v, want %+v", problem, wantProblem)
-				}
+			path: path,
+			check: func(t *testing.T, rec *httptest.ResponseRecorder) {
+				expectProblem(t, rec, http.StatusConflict, "trip_completed")
 			},
 		},
 		{
-			name: "trip not found maps to 404",
+			name: "not found returns 404 problem",
 			setup: func(uc *Mockusecase) {
 				uc.EXPECT().Finish(gomock.Any(), tripID, gomock.Any()).Return(trip.Trip{}, trip.ErrTripNotFound)
 			},
-			check: func(t *testing.T, resp api.FinishTripResponseObject) {
-				notFound, ok := resp.(api.FinishTrip404ApplicationProblemPlusJSONResponse)
-				if !ok {
-					t.Fatalf("response = %T, want FinishTrip404ApplicationProblemPlusJSONResponse", resp)
-				}
-				wantStatus, wantProblem := domainerror.Problem(urlPath, trip.ErrTripNotFound)
-				if wantStatus != 404 {
-					t.Fatalf("mapping status = %d, want 404", wantStatus)
-				}
-				problem := notFound.TripNotFoundApplicationProblemPlusJSONResponse
-				if problem.Code != wantProblem.Code {
-					t.Errorf("not found problem code = %q, want %q", problem.Code, wantProblem.Code)
+			path: path,
+			check: func(t *testing.T, rec *httptest.ResponseRecorder) {
+				expectProblem(t, rec, http.StatusNotFound, "trip_not_found")
+			},
+		},
+		{
+			name: "internal error hides details",
+			setup: func(uc *Mockusecase) {
+				uc.EXPECT().Finish(gomock.Any(), tripID, gomock.Any()).Return(trip.Trip{}, errors.New("secret db failure"))
+			},
+			path: path,
+			check: func(t *testing.T, rec *httptest.ResponseRecorder) {
+				expectProblem(t, rec, http.StatusInternalServerError, "internal_error")
+				if strings.Contains(rec.Body.String(), "secret db failure") {
+					t.Errorf("internal error leaked to client: %s", rec.Body.String())
 				}
 			},
 		},
 		{
-			name: "repository error maps to 500 without leaking details",
-			setup: func(uc *Mockusecase) {
-				uc.EXPECT().Finish(gomock.Any(), tripID, gomock.Any()).Return(trip.Trip{}, context.DeadlineExceeded)
-			},
-			check: func(t *testing.T, resp api.FinishTripResponseObject) {
-				internal, ok := resp.(api.FinishTrip500ApplicationProblemPlusJSONResponse)
-				if !ok {
-					t.Fatalf("response = %T, want FinishTrip500ApplicationProblemPlusJSONResponse", resp)
-				}
-				problem := internal.InternalErrorApplicationProblemPlusJSONResponse
-				_, wantProblem := domainerror.Internal(urlPath)
-				if problem.Code != wantProblem.Code {
-					t.Errorf("internal problem code = %q, want %q", problem.Code, wantProblem.Code)
-				}
-				if problem.Detail == nil || *problem.Detail != "Internal server error" {
-					t.Errorf("internal problem detail = %v, want static detail", problem.Detail)
-				}
+			name:  "invalid trip id returns 400 problem",
+			setup: func(uc *Mockusecase) {},
+			path:  "/api/v1/trips/not-a-uuid/finish",
+			check: func(t *testing.T, rec *httptest.ResponseRecorder) {
+				expectProblem(t, rec, http.StatusBadRequest, "invalid_request")
 			},
 		},
 	}
@@ -120,19 +154,34 @@ func TestHandlerFinishTrip(t *testing.T) {
 			uc := NewMockusecase(ctrl)
 			tt.setup(uc)
 
-			h := New(uc)
+			req := httptest.NewRequest(http.MethodPost, tt.path, nil)
+			rec := httptest.NewRecorder()
 
-			req := api.FinishTripRequestObject{TripId: openapi.UUID(tripID)}
-			resp, err := h.FinishTrip(context.Background(), req)
-			if err != nil {
-				t.Fatalf("FinishTrip error = %v, want nil", err)
-			}
+			newRouter(New(uc)).ServeHTTP(rec, req)
 
-			tt.check(t, resp)
+			tt.check(t, rec)
 		})
 	}
 }
 
-func instanceMismatch(instance *string, want string) bool {
-	return instance == nil || *instance != want
+func expectProblem(t *testing.T, rec *httptest.ResponseRecorder, wantStatus int, wantCode string) {
+	t.Helper()
+
+	if rec.Code != wantStatus {
+		t.Fatalf("status = %d, want %d", rec.Code, wantStatus)
+	}
+	if ct := rec.Header().Get("Content-Type"); ct != "application/problem+json" {
+		t.Errorf("content-type = %q, want application/problem+json", ct)
+	}
+
+	var problem api.Problem
+	if err := json.Unmarshal(rec.Body.Bytes(), &problem); err != nil {
+		t.Fatalf("decode problem: %v", err)
+	}
+	if problem.Code != wantCode {
+		t.Errorf("problem code = %q, want %q", problem.Code, wantCode)
+	}
+	if int(problem.Status) != wantStatus {
+		t.Errorf("problem status = %d, want %d", problem.Status, wantStatus)
+	}
 }
