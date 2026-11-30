@@ -26,6 +26,8 @@ func (h *Handler) FinishTrip(ctx context.Context, request api.FinishTripRequestO
 	if err != nil {
 		status, problem := domainerror.Problem(urlPath, err)
 		switch status {
+		case http.StatusBadRequest:
+			return api.FinishTrip400ApplicationProblemPlusJSONResponse{BadRequestApplicationProblemPlusJSONResponse: api.BadRequestApplicationProblemPlusJSONResponse(problem)}, nil
 		case http.StatusNotFound:
 			return api.FinishTrip404ApplicationProblemPlusJSONResponse{TripNotFoundApplicationProblemPlusJSONResponse: api.TripNotFoundApplicationProblemPlusJSONResponse(problem)}, nil
 		case http.StatusConflict:

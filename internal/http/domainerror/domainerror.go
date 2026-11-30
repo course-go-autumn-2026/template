@@ -29,6 +29,9 @@ func Internal(urlPath string) (status int, body api.Problem) {
 
 func Problem(urlPath string, err error) (status int, body api.Problem) {
 	switch {
+	case errors.Is(err, trip.ErrValidation):
+		return http.StatusBadRequest, problem(http.StatusBadRequest, urlPath,
+			problemInvalidRequest, "Invalid request", "Request validation failed", "invalid_request")
 	case errors.Is(err, trip.ErrTripNotFound):
 		return http.StatusNotFound, problem(http.StatusNotFound, urlPath,
 			problemTripNotFound, "Trip not found", "Trip was not found", "trip_not_found")

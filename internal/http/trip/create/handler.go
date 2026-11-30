@@ -23,14 +23,19 @@ func (h *Handler) CreateTrip(ctx context.Context, request api.CreateTripRequestO
 		}, nil
 	}
 
-	trip, err := h.uc.Create(ctx, toTripData(*request.Body))
+	t, err := toTripData(*request.Body)
 	if err != nil {
 		return respondWithError(err), nil
 	}
 
-	location := location(trip.ID)
+	t, err = h.uc.Create(ctx, t)
+	if err != nil {
+		return respondWithError(err), nil
+	}
+
+	location := location(t.ID)
 	return api.CreateTrip201JSONResponse{
-		Body: toTripApi(trip),
+		Body: toTripApi(t),
 		Headers: api.CreateTrip201ResponseHeaders{
 			Location: &location,
 		},

@@ -33,8 +33,8 @@ func NewTrip(
 	userID, driverID uuid.UUID,
 	start, end Coordinates,
 	price int64,
-) Trip {
-	return Trip{
+) (Trip, error) {
+	t := Trip{
 		ID:               uuid.NewV7(),
 		UserID:           userID,
 		DriverID:         driverID,
@@ -44,6 +44,42 @@ func NewTrip(
 		Status:           StatusActive,
 		StartedAt:        time.Now().UTC(),
 	}
+	if err := validateTrip(t); err != nil {
+		return Trip{}, err
+	}
+
+	return t, nil
+}
+
+func validateTrip(t Trip) error {
+	if t.UserID == uuid.Nil() {
+		return &ValidationError{Field: "user_id", Reason: "must not be empty"}
+	}
+	if t.DriverID == uuid.Nil() {
+		return &ValidationError{Field: "driver_id", Reason: "must not be empty"}
+	}
+	if t.Price < 0 {
+		return &ValidationError{Field: "price", Reason: "must not be negative"}
+	}
+	if err := validateCoordinates("start_point", t.StartCoordinates); err != nil {
+		return err
+	}
+	if err := validateCoordinates("end_point", t.EndCoordinates); err != nil {
+		return err
+	}
+
+	return nil
+}
+
+func validateCoordinates(field string, c Coordinates) error {
+	if c.Latitude < -90 || c.Latitude > 90 {
+		return &ValidationError{Field: field + ".latitude", Reason: "must be between -90 and 90"}
+	}
+	if c.Longitude < -180 || c.Longitude > 180 {
+		return &ValidationError{Field: field + ".longitude", Reason: "must be between -180 and 180"}
+	}
+
+	return nil
 }
 
 func RestoreTrip(

@@ -17,6 +17,10 @@ const tripsPath = "/api/v1/trips"
 func respondWithError(err error) api.CreateTripResponseObject {
 	status, problem := domainerror.Problem(tripsPath, err)
 	switch status {
+	case http.StatusBadRequest:
+		return api.CreateTrip400ApplicationProblemPlusJSONResponse{
+			BadRequestApplicationProblemPlusJSONResponse: api.BadRequestApplicationProblemPlusJSONResponse(problem),
+		}
 	case http.StatusConflict:
 		return api.CreateTrip409ApplicationProblemPlusJSONResponse{
 			CreateTripConflictApplicationProblemPlusJSONResponse: api.CreateTripConflictApplicationProblemPlusJSONResponse(problem),
@@ -28,7 +32,7 @@ func respondWithError(err error) api.CreateTripResponseObject {
 	}
 }
 
-func toTripData(body api.CreateTripJSONRequestBody) trip.Trip {
+func toTripData(body api.CreateTripJSONRequestBody) (trip.Trip, error) {
 	return trip.NewTrip(
 		uuid.UUID(body.UserId),
 		uuid.UUID(body.DriverId),

@@ -23,6 +23,15 @@ func TestProblem(t *testing.T) {
 		wantStatus32 int32
 	}{
 		{
+			name:         "validation error",
+			err:          &trip.ValidationError{Field: "price", Reason: "must not be negative"},
+			wantStatus:   http.StatusBadRequest,
+			wantType:     "https://tripgo.example/problems/invalid-request",
+			wantTitle:    "Invalid request",
+			wantCode:     "invalid_request",
+			wantStatus32: http.StatusBadRequest,
+		},
+		{
 			name:         "trip not found",
 			err:          trip.ErrTripNotFound,
 			wantStatus:   http.StatusNotFound,

@@ -115,6 +115,14 @@ func TestHandlerCreateTrip(t *testing.T) {
 			},
 		},
 		{
+			name:  "invalid trip returns 400 problem",
+			setup: func(t *testing.T, uc *Mockusecase) {},
+			body:  `{"user_id":"5cb72c04-7650-45c9-a79b-bcdba0631e0c","driver_id":"8860b315-ec86-42eb-a17c-7c163d721ff5","start_point":{"latitude":59.9398,"longitude":30.3146},"end_point":{"latitude":59.929,"longitude":30.3626},"price":-1}`,
+			check: func(t *testing.T, rec *httptest.ResponseRecorder) {
+				expectProblem(t, rec, http.StatusBadRequest, "invalid_request")
+			},
+		},
+		{
 			name: "internal error hides details",
 			setup: func(t *testing.T, uc *Mockusecase) {
 				uc.EXPECT().Create(gomock.Any(), gomock.Any()).Return(trip.Trip{}, errors.New("secret db failure"))
