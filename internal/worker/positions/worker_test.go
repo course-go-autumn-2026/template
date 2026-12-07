@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/metric/noop"
 	tracenoop "go.opentelemetry.io/otel/trace/noop"
 	"go.uber.org/goleak"
@@ -27,9 +28,7 @@ func (fakeTicker) Stop()                    {}
 func makePool(t *testing.T, n int, g fakeGateway) *Pool {
 	t.Helper()
 	p, err := New(nil, g, slog.New(slog.NewTextHandler(io.Discard, nil)), noop.NewMeterProvider().Meter("test"), tracenoop.NewTracerProvider().Tracer("test"), time.Second, time.Minute, time.Second, time.Second, 100, n, 1)
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	return p
 }
 
@@ -39,28 +38,22 @@ func TestPriorityDuplicateCancelAndDrain(t *testing.T) {
 	p := makePool(t, 2, g)
 	now := time.Now()
 	a, b, c := Task{ID: uuid.New(), At: now}, Task{ID: uuid.New(), At: now.Add(-time.Minute)}, Task{ID: uuid.New(), At: now.Add(-2 * time.Minute)}
-	if !p.enqueue(ctx, a) || !p.enqueue(ctx, b) || !p.enqueue(ctx, b) {
-		t.Fatal("enqueue")
-	}
-	if p.enqueue(ctx, c) {
-		t.Fatal("expected displacement")
-	}
+	require.True(t, p.enqueue(ctx, a))
+	require.True(t, p.enqueue(ctx, b))
+	require.True(t, p.enqueue(ctx, b))
+	require.False(t, p.enqueue(ctx, c), "expected displacement")
 	p.Cancel(ctx, b.ID)
 	p.start(ctx, fakeTicker{make(chan time.Time)})
-	if err := p.Stop(ctx); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, p.Stop(ctx))
 	select {
 	case id := <-g.calls:
-		if id != c.ID {
-			t.Fatalf("got %s", id)
-		}
+		require.Equal(t, c.ID, id)
 	default:
-		t.Fatal("missing task")
+		require.FailNow(t, "missing task")
 	}
 	select {
 	case <-g.calls:
-		t.Fatal("unexpected task")
+		require.FailNow(t, "unexpected task")
 	default:
 	}
 }
@@ -75,13 +68,9 @@ func TestQueuePriority(t *testing.T) {
 	p.enqueue(ctx, c)
 	p.enqueue(ctx, b)
 	p.start(ctx, fakeTicker{make(chan time.Time)})
-	if err := p.Stop(ctx); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, p.Stop(ctx))
 	for _, want := range []uuid.UUID{c.ID, b.ID, a.ID} {
-		if got := <-g.calls; got != want {
-			t.Fatalf("got %s want %s", got, want)
-		}
+		require.Equal(t, want, <-g.calls)
 	}
 }
 
@@ -100,12 +89,8 @@ func TestWorkerContinuesAfterError(t *testing.T) {
 	p.enqueue(ctx, Task{ID: uuid.New(), At: time.Now()})
 	p.enqueue(ctx, Task{ID: uuid.New(), At: time.Now()})
 	p.start(ctx, fakeTicker{make(chan time.Time)})
-	if err := p.Stop(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if len(calls) != 2 {
-		t.Fatalf("processed %d tasks", len(calls))
-	}
+	require.NoError(t, p.Stop(ctx))
+	require.Len(t, calls, 2)
 }
 
 func TestFullQueueDoesNotBlock(t *testing.T) {
@@ -113,12 +98,8 @@ func TestFullQueueDoesNotBlock(t *testing.T) {
 	ctx := context.Background()
 	now := time.Now()
 	p.enqueue(ctx, Task{ID: uuid.New(), At: now})
-	if p.enqueue(ctx, Task{ID: uuid.New(), At: now.Add(time.Second)}) {
-		t.Fatal("expected dropped task")
-	}
-	if len(p.queue) != 1 {
-		t.Fatal("queue capacity exceeded")
-	}
+	require.False(t, p.enqueue(ctx, Task{ID: uuid.New(), At: now.Add(time.Second)}))
+	require.Len(t, p.queue, 1)
 }
 
 type blockingGateway struct {
@@ -150,21 +131,17 @@ func TestFixedWorkerConcurrency(t *testing.T) {
 		select {
 		case <-g.started:
 		case <-time.After(5 * time.Second):
-			t.Fatal("workers did not start")
+			require.FailNow(t, "workers did not start")
 		}
 	}
 	select {
 	case <-g.started:
-		t.Fatal("more requests than workers")
+		require.FailNow(t, "more requests than workers")
 	default:
 	}
 	close(g.release)
-	if err := p.Stop(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if len(g.started) != 5 {
-		t.Fatalf("remaining tasks: %d", len(g.started))
-	}
+	require.NoError(t, p.Stop(ctx))
+	require.Len(t, g.started, 5)
 }
 
 func TestContextCancellationStopsPool(t *testing.T) {
@@ -177,7 +154,7 @@ func TestContextCancellationStopsPool(t *testing.T) {
 	select {
 	case <-done:
 	case <-time.After(5 * time.Second):
-		t.Fatal("workers did not stop after cancellation")
+		require.FailNow(t, "workers did not stop after cancellation")
 	}
 	<-p.scanDone
 }

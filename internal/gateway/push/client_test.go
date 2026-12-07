@@ -9,33 +9,30 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestRequest(t *testing.T) {
 	trip, driver := uuid.New(), uuid.New()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost || r.URL.Path != "/api/v1/push" {
-			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
-		}
+		assert.Equal(t, http.MethodPost, r.Method)
+		assert.Equal(t, "/api/v1/push", r.URL.Path)
 		var body struct {
 			RecipientID uuid.UUID         `json:"recipient_id"`
 			Kind        string            `json:"kind"`
 			Data        map[string]string `json:"data"`
 		}
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-			t.Error(err)
-		}
-		if body.RecipientID != driver || body.Kind != "REQUEST_POSITION" || body.Data["trip_id"] != trip.String() {
-			t.Errorf("unexpected body: %+v", body)
-		}
+		assert.NoError(t, json.NewDecoder(r.Body).Decode(&body))
+		assert.Equal(t, driver, body.RecipientID)
+		assert.Equal(t, "REQUEST_POSITION", body.Kind)
+		assert.Equal(t, trip.String(), body.Data["trip_id"])
 		w.WriteHeader(http.StatusAccepted)
 	}))
 	defer server.Close()
 	client := New(server.URL, time.Second)
 	defer client.Close()
-	if err := client.Request(context.Background(), trip, driver); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, client.Request(context.Background(), trip, driver))
 }
 
 func TestRequestError(t *testing.T) {
@@ -43,7 +40,5 @@ func TestRequestError(t *testing.T) {
 	defer server.Close()
 	client := New(server.URL, time.Second)
 	defer client.Close()
-	if err := client.Request(context.Background(), uuid.New(), uuid.New()); err == nil {
-		t.Fatal("expected HTTP error")
-	}
+	require.Error(t, client.Request(context.Background(), uuid.New(), uuid.New()))
 }
