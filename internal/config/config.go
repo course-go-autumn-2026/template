@@ -12,12 +12,19 @@ import (
 
 // Config contains application settings loaded from environment variables.
 type Config struct {
+	GRPCAddr              string        `env:"GRPC_ADDR" envDefault:":9091"`
+	BrokerBrokers         string        `env:"BROKER_BROKERS"`
+	TripEventsTopic       string        `env:"TRIP_EVENTS_TOPIC" envDefault:"trip.events.v1"`
+	TripCommandsTopic     string        `env:"TRIP_COMMANDS_TOPIC" envDefault:"trip.commands.v1"`
+	TripCommandsDLQTopic  string        `env:"TRIP_COMMANDS_DLQ_TOPIC" envDefault:"trip.commands.v1.dlq"`
+	ConsumerGroup         string        `env:"CONSUMER_GROUP" envDefault:"trip-service"`
 	PositionCheckInterval time.Duration `env:"POSITION_CHECK_INTERVAL" envDefault:"30s"`
 	PositionStaleAfter    time.Duration `env:"POSITION_STALE_AFTER" envDefault:"60s"`
 	PositionWorkers       int           `env:"POSITION_WORKERS" envDefault:"4"`
 	PositionQueueSize     int           `env:"POSITION_QUEUE_SIZE" envDefault:"100"`
 	PositionScanBatchSize int           `env:"POSITION_SCAN_BATCH_SIZE" envDefault:"100"`
-	PushHTTPURL           string        `env:"PUSH_HTTP_URL,required,notEmpty"`
+	PushHTTPURL           string        `env:"PUSH_HTTP_URL"`
+	PushGRPCAddr          string        `env:"PUSH_GRPC_ADDR"`
 	PushRequestTimeout    time.Duration `env:"PUSH_REQUEST_TIMEOUT" envDefault:"1s"`
 
 	HTTPAddr                string        `env:"HTTP_ADDR,required,notEmpty"`
@@ -55,6 +62,9 @@ func Load() (Config, error) {
 	cfg, err := env.ParseAsWithOptions[Config](env.Options{Environment: environment})
 	if err != nil {
 		return Config{}, fmt.Errorf("load environment configuration: %w", err)
+	}
+	if cfg.PushHTTPURL == "" && cfg.PushGRPCAddr == "" {
+		return Config{}, fmt.Errorf("PUSH_GRPC_ADDR or PUSH_HTTP_URL is required")
 	}
 
 	for _, timeout := range []struct {
