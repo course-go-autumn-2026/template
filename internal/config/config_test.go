@@ -1,9 +1,11 @@
 package config
 
 import (
-	"strings"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestLoad(t *testing.T) {
@@ -22,12 +24,11 @@ func TestLoad(t *testing.T) {
 	}
 
 	cfg, err := Load()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if cfg.HTTPAddr != ":8080" || cfg.LogLevel != "info" || cfg.HTTPReadTimeout != 5*time.Second || cfg.HTTPIdleTimeout != time.Minute {
-		t.Fatalf("unexpected configuration: %+v", cfg)
-	}
+	require.NoError(t, err)
+	assert.Equal(t, ":8080", cfg.HTTPAddr)
+	assert.Equal(t, "info", cfg.LogLevel)
+	assert.Equal(t, 5*time.Second, cfg.HTTPReadTimeout)
+	assert.Equal(t, time.Minute, cfg.HTTPIdleTimeout)
 
 	for _, tc := range []struct{ name, value string }{
 		{"HTTP_ADDR", "  "}, {"SHUTDOWN_TIMEOUT", "invalid"}, {"HTTP_WRITE_TIMEOUT", "0s"},
@@ -36,8 +37,12 @@ func TestLoad(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv(tc.name, tc.value)
-			if _, err := Load(); err == nil || (!strings.Contains(err.Error(), tc.name) && !(tc.name == "SHUTDOWN_TIMEOUT" && strings.Contains(err.Error(), "ShutdownTimeout"))) {
-				t.Fatalf("expected error mentioning %s, got %v", tc.name, err)
+			_, err := Load()
+			require.Error(t, err)
+			if tc.name == "SHUTDOWN_TIMEOUT" {
+				assert.Contains(t, err.Error(), "ShutdownTimeout")
+			} else {
+				assert.Contains(t, err.Error(), tc.name)
 			}
 		})
 	}

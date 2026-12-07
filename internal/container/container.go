@@ -81,7 +81,7 @@ func New(ctx context.Context, cfg config.Config) (*Container, error) {
 			otelhttp.WithTracerProvider(otelProviders.TracerProvider),
 			otelhttp.WithMeterProvider(otelProviders.MeterProvider),
 		)(
-			middleware.Logging(logger)(mux),
+			middleware.Logging(logger)(middleware.Recover(logger)(mux)),
 		),
 	)
 
