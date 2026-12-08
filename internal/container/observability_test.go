@@ -30,7 +30,7 @@ func TestObservedHTTPFinalization(t *testing.T) {
 		name   string
 		status int
 	}{
-		{"success", 201}, {"validation", 400}, {"conflict", 409}, {"failure", 500}, {"panic", 500}, {"partial panic", 500}, {"overflow", 500}, {abortScenario, 500},
+		{"success", 201}, {"validation", 400}, {"not found", 404}, {"conflict", 409}, {failureScenario, 500}, {"panic", 500}, {"partial panic", 500}, {"overflow", 500}, {abortScenario, 500},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := context.Background()
@@ -57,7 +57,7 @@ func TestObservedHTTPFinalization(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			request := httptest.NewRequest("GET", "/api/v1/trips/10000000-0000-0000-0000-000000000001", nil)
+			request := httptest.NewRequest("GET", "/api/v1/trips/00000000-0000-0000-0000-000000000001", nil)
 			request.Header.Set("traceparent", "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01")
 			response := httptest.NewRecorder()
 			var panicked any
@@ -132,7 +132,9 @@ func serveScenario(t *testing.T, responder *domainerror.Responder, scenario stri
 		responder.WriteInvalidRequest(w, r, errors.New("secret_marker"))
 	case "conflict":
 		responder.Write(w, r, trip.ErrDriverBusy)
-	case "failure":
+	case "not found":
+		responder.Write(w, r, trip.ErrTripNotFound)
+	case failureScenario:
 		responder.Write(w, r, errors.New("secret_marker"))
 	case "panic":
 		panic("secret_marker")
@@ -179,6 +181,7 @@ func assertHTTPTraceAndLog(t *testing.T, logs *bytes.Buffer, exporter *tracetest
 	if record["level"] != level {
 		t.Fatalf("level=%v", record["level"])
 	}
+	assertLoggedError(t, record, status, scenario)
 	if strings.Contains(scenario, "panic") && record["stack"] == nil {
 		t.Fatal("missing panic stack")
 	}
@@ -201,6 +204,25 @@ func assertHTTPTraceAndLog(t *testing.T, logs *bytes.Buffer, exporter *tracetest
 	}
 	if !statusFound {
 		t.Fatalf("final HTTP status missing in span: %v", span.Attributes)
+	}
+}
+
+func assertLoggedError(t *testing.T, record map[string]any, status int, scenario string) {
+	t.Helper()
+	clientCodes := map[int]string{
+		http.StatusBadRequest: "invalid_request",
+		http.StatusNotFound:   "trip_not_found",
+		http.StatusConflict:   "driver_busy",
+	}
+	if code, ok := clientCodes[status]; ok {
+		_, hasType := record["error_type"]
+		_, hasChain := record["error_chain"]
+		if record["code"] != code || hasType || hasChain {
+			t.Fatalf("неверная запись клиентской ошибки: %v", record)
+		}
+	}
+	if scenario == failureScenario && (record["error_type"] != "internal_error" || record["error_chain"] == nil) {
+		t.Fatalf("отсутствует диагностика серверной ошибки: %v", record)
 	}
 }
 
@@ -239,5 +261,6 @@ func assertHTTPMeasurements(t *testing.T, ctx context.Context, reader *sdkmetric
 }
 
 const (
-	abortScenario = "abort"
+	abortScenario   = "abort"
+	failureScenario = "failure"
 )

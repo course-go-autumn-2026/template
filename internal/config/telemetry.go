@@ -96,10 +96,13 @@ func (r *reader) resourceAttributes() map[string]string {
 		}
 		attributes[key] = value
 	}
-	for _, key := range []string{"service.namespace", "deployment.environment", "service.version"} {
+	for _, key := range []string{"service.namespace", "deployment.environment"} {
 		if attributes[key] == "" {
 			r.fail("OTEL_RESOURCE_ATTRIBUTES", errors.New("missing "+key))
 		}
+	}
+	if _, exists := attributes["service.version"]; !exists {
+		attributes["service.version"] = "dev"
 	}
 	return attributes
 }
