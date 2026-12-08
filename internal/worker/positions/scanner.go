@@ -72,7 +72,7 @@ func (p *Pool) enqueue(ctx context.Context, entry *task) string {
 	if _, changed := p.invalidated[id]; changed {
 		return ""
 	}
-	if p.pending[id] != nil || p.now().Before(p.cooldown[id]) {
+	if p.pending[id] != nil {
 		return duplicate
 	}
 	select {
@@ -90,12 +90,6 @@ func (p *Pool) beginScan() {
 	defer p.mu.Unlock()
 	// Координата может сохраниться между чтением снимка БД и постановкой задачи.
 	p.invalidated = make(map[uuid.UUID]struct{})
-	now := p.now()
-	for id, until := range p.cooldown {
-		if !now.Before(until) {
-			delete(p.cooldown, id)
-		}
-	}
 }
 
 func (p *Pool) endScan() {

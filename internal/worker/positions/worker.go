@@ -4,9 +4,9 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"runtime/debug"
 	"time"
 
-	"github.com/google/uuid"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
 
@@ -16,6 +16,7 @@ import (
 func (p *Pool) runWorker(ctx context.Context) {
 	defer func() {
 		if p.remaining.Add(-1) == 0 {
+			p.logger.InfoContext(ctx, "Воркеры фонового опроса координат завершили работу")
 			p.abort()
 			close(p.done)
 		}
@@ -35,11 +36,17 @@ func (p *Pool) process(ctx context.Context, entry *task) {
 
 	requestCtx, cancel := context.WithTimeout(ctx, p.cfg.RequestTimeout)
 	defer cancel()
-	start := p.markRequestStart(entry.trip.TripID)
-	err := p.push.RequestPosition(requestCtx, entry.trip.DriverID, entry.trip.TripID)
-	duration := p.now().Sub(start)
+	start := time.Now()
+	panicStack, err := p.requestPosition(requestCtx, entry)
+	duration := time.Since(start)
 	result := success
-	if err != nil {
+	switch {
+	case panicStack != nil:
+		result = failed
+		const message = "Паника при запросе координаты"
+		span.SetStatus(codes.Error, message)
+		p.logger.ErrorContext(ctx, message, "trip_id", entry.trip.TripID.String(), "stack", string(panicStack))
+	case err != nil:
 		result = failed
 		span.SetStatus(codes.Error, "Ошибка запроса координаты")
 		attrs := append([]slog.Attr{slog.String("trip_id", entry.trip.TripID.String())}, diagnostic.Attributes(err)...)
@@ -55,12 +62,13 @@ func (p *Pool) process(ctx context.Context, entry *task) {
 	p.metrics.duration.Record(ctx, duration.Seconds(), resultAttribute(result))
 }
 
-func (p *Pool) markRequestStart(id uuid.UUID) time.Time {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	started := p.now()
-	p.cooldown[id] = started.Add(p.cfg.CheckInterval)
-	return started
+func (p *Pool) requestPosition(ctx context.Context, entry *task) (panicStack []byte, err error) {
+	defer func() {
+		if recover() != nil {
+			panicStack = debug.Stack()
+		}
+	}()
+	return nil, p.push.RequestPosition(ctx, entry.trip.DriverID, entry.trip.TripID)
 }
 
 func (p *Pool) claim(ctx context.Context, entry *task) bool {

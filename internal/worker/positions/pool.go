@@ -37,12 +37,10 @@ type Pool struct {
 	metrics   instruments
 	cfg       Config
 	newTicker func(time.Duration) ticker
-	now       func() time.Time
 
 	queue       chan *task
 	mu          sync.Mutex
 	pending     map[uuid.UUID]*task
-	cooldown    map[uuid.UUID]time.Time
 	invalidated map[uuid.UUID]struct{}
 	active      int64
 
@@ -64,7 +62,7 @@ func New(cfg Config, reader staleReader, push pushSender, logger *slog.Logger, t
 	return &Pool{
 		reader: reader, push: push, logger: logger, tracer: tracer, metrics: metrics, cfg: cfg,
 		queue: make(chan *task, cfg.QueueSize), pending: make(map[uuid.UUID]*task), done: make(chan struct{}),
-		cooldown: make(map[uuid.UUID]time.Time), newTicker: newSystemTicker, now: time.Now,
+		newTicker: newSystemTicker,
 	}, nil
 }
 
@@ -76,6 +74,7 @@ func (p *Pool) Start(ctx context.Context) {
 		p.remaining.Store(int64(p.cfg.Workers))
 		p.metrics.queue.Record(ctx, 0)
 		p.metrics.active.Record(ctx, 0)
+		p.logger.InfoContext(ctx, "Фоновый опрос координат запущен", "workers", p.cfg.Workers, "queue_size", p.cfg.QueueSize)
 		go p.runScanner(scanCtx)
 		for range p.cfg.Workers {
 			go p.runWorker(workerCtx)

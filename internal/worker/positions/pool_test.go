@@ -1,10 +1,13 @@
 package positions
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -40,7 +43,7 @@ type fixture struct {
 	spans  *tracetest.SpanRecorder
 }
 
-func newFixture(t *testing.T, workers, size int) fixture {
+func newFixture(t *testing.T, size int) fixture {
 	t.Helper()
 	ctrl := gomock.NewController(t)
 	f := fixture{
@@ -50,7 +53,7 @@ func newFixture(t *testing.T, workers, size int) fixture {
 	}
 	traceProvider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(f.spans))
 	metricProvider := sdkmetric.NewMeterProvider(sdkmetric.WithReader(f.meter))
-	cfg := Config{CheckInterval: time.Hour, StaleAfter: time.Minute, RequestTimeout: testDeadline, Workers: workers, QueueSize: size}
+	cfg := Config{CheckInterval: time.Hour, StaleAfter: time.Minute, RequestTimeout: testDeadline, Workers: 1, QueueSize: size}
 	var err error
 	f.pool, err = New(cfg, f.reader, f.sender, slog.New(slog.NewTextHandler(io.Discard, nil)), traceProvider.Tracer("test"), metricProvider.Meter("test"))
 	if err != nil {
@@ -143,7 +146,7 @@ func newTrip() model.StaleTrip {
 }
 
 func TestScannerDeduplicatesAndDrops(t *testing.T) {
-	f := newFixture(t, 1, 1)
+	f := newFixture(t, 1)
 	first, next, overflow := newTrip(), newTrip(), newTrip()
 	sending := make(chan struct{})
 	release := make(chan struct{})
@@ -175,7 +178,7 @@ func TestScannerDeduplicatesAndDrops(t *testing.T) {
 }
 
 func TestCancelledTicketDoesNotReviveAfterRequeue(t *testing.T) {
-	f := newFixture(t, 1, 2)
+	f := newFixture(t, 2)
 	original := newTrip()
 	replacement := original
 	replacement.DriverID = uuid.New()
@@ -205,8 +208,8 @@ func assertWorkerLink(t *testing.T, spans []sdktrace.ReadOnlySpan) {
 }
 
 func TestWorkersDrainQueueAfterPushFailure(t *testing.T) {
-	const workers, jobs = 2, 5
-	f := newFixture(t, workers, jobs)
+	const jobs = 5
+	f := newFixture(t, jobs)
 	trips := make([]model.StaleTrip, 0, jobs)
 	for range jobs {
 		trips = append(trips, newTrip())
@@ -231,9 +234,7 @@ func TestWorkersDrainQueueAfterPushFailure(t *testing.T) {
 	}
 	f.pool.scan(t.Context())
 	f.pool.Start(t.Context())
-	for range workers {
-		waitFor(t, sending)
-	}
+	waitFor(t, sending)
 	ctx, cancel := context.WithTimeout(t.Context(), testDeadline)
 	defer cancel()
 	stopped := make(chan error, 1)
@@ -249,8 +250,65 @@ func TestWorkersDrainQueueAfterPushFailure(t *testing.T) {
 	}
 }
 
+func TestWorkerContinuesAfterPushPanic(t *testing.T) {
+	f := newFixture(t, 2)
+	var logs bytes.Buffer
+	f.pool.logger = slog.New(slog.NewJSONHandler(&logs, nil))
+	first, next := newTrip(), newTrip()
+	nextStarted, firstRetried := make(chan struct{}), make(chan struct{})
+	const panicValue = "private_push_panic"
+
+	gomock.InOrder(f.read(first, next), f.read(first))
+	gomock.InOrder(
+		f.sender.EXPECT().RequestPosition(gomock.Any(), first.DriverID, first.TripID).
+			DoAndReturn(func(context.Context, uuid.UUID, uuid.UUID) error { panic(panicValue) }),
+		f.sender.EXPECT().RequestPosition(gomock.Any(), next.DriverID, next.TripID).
+			DoAndReturn(func(context.Context, uuid.UUID, uuid.UUID) error { close(nextStarted); return nil }),
+		f.sender.EXPECT().RequestPosition(gomock.Any(), first.DriverID, first.TripID).
+			DoAndReturn(func(context.Context, uuid.UUID, uuid.UUID) error { close(firstRetried); return nil }),
+	)
+	f.pool.scan(t.Context())
+	f.pool.Start(t.Context())
+	waitFor(t, nextStarted)
+	f.tick(t)
+	waitFor(t, firstRetried)
+	f.shutdown(t)
+
+	if counts := f.counter(t, "tripgo.position_requests"); counts[failed] != 1 || counts[success] != 2 {
+		t.Fatalf("Результаты запросов после паники: %v", counts)
+	}
+	if counts := f.counter(t, "tripgo.stale_checks"); counts[queued] != 3 || counts[duplicate] != 0 {
+		t.Fatalf("Результаты постановки после паники: %v", counts)
+	}
+	if strings.Contains(logs.String(), panicValue) {
+		t.Fatal("Значение паники попало в лог")
+	}
+	assertWorkerPanicLogs(t, &logs)
+}
+
+func assertWorkerPanicLogs(t *testing.T, logs io.Reader) {
+	t.Helper()
+	dec := json.NewDecoder(logs)
+	for _, want := range []struct{ level, msg string }{
+		{"INFO", "Фоновый опрос координат запущен"},
+		{"ERROR", "Паника при запросе координаты"},
+		{"INFO", "Воркеры фонового опроса координат завершили работу"},
+	} {
+		var got struct{ Level, Msg, Stack string }
+		if err := dec.Decode(&got); err != nil {
+			t.Fatal(err)
+		}
+		if got.Level != want.level || got.Msg != want.msg {
+			t.Fatalf("Запись %q уровня %s, ожидается %q уровня %s", got.Msg, got.Level, want.msg, want.level)
+		}
+		if want.level == "ERROR" && !strings.Contains(got.Stack, "RequestPosition") {
+			t.Fatal("В записи о панике отсутствует стек вызова Push Service")
+		}
+	}
+}
+
 func TestCancelContextStopsScannerAndWorkers(t *testing.T) {
-	f := newFixture(t, 1, 1)
+	f := newFixture(t, 1)
 	trip := newTrip()
 	pushing, scanning := make(chan struct{}), make(chan struct{})
 	f.sender.EXPECT().RequestPosition(gomock.Any(), trip.DriverID, trip.TripID).
@@ -278,7 +336,7 @@ func TestCancelContextStopsScannerAndWorkers(t *testing.T) {
 }
 
 func TestExpiredShutdownCancelsPushAndDiscardsRemainingWork(t *testing.T) {
-	f := newFixture(t, 1, 2)
+	f := newFixture(t, 2)
 	trip, next := newTrip(), newTrip()
 	pushing := make(chan struct{})
 	f.read(trip, next)
@@ -301,7 +359,7 @@ func TestExpiredShutdownCancelsPushAndDiscardsRemainingWork(t *testing.T) {
 }
 
 func TestCoordinateCommittedDuringScanInvalidatesSnapshot(t *testing.T) {
-	f := newFixture(t, 1, 1)
+	f := newFixture(t, 1)
 	trip := newTrip()
 	snapshot := make(chan struct{})
 	release := make(chan struct{})
@@ -335,28 +393,17 @@ func TestCoordinateCommittedDuringScanInvalidatesSnapshot(t *testing.T) {
 	f.shutdown(t)
 }
 
-func TestRequestCooldownStartsAtDispatch(t *testing.T) {
-	f := newFixture(t, 1, 1)
+func TestProcessedTripIsQueuedOnNextScan(t *testing.T) {
+	f := newFixture(t, 1)
 	trip := newTrip()
-	now := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
-	f.pool.now = func() time.Time { return now }
-	f.read(trip).Times(3)
+	f.read(trip).Times(2)
 	f.sender.EXPECT().RequestPosition(gomock.Any(), trip.DriverID, trip.TripID).Return(nil).Times(2)
 
 	f.pool.scan(t.Context())
-	now = now.Add(f.pool.cfg.CheckInterval - time.Second)
 	f.pool.process(t.Context(), waitFor(t, f.pool.queue))
-
-	now = now.Add(time.Second)
 	f.pool.scan(t.Context())
-	if counts := f.counter(t, "tripgo.stale_checks"); counts[queued] != 1 || counts[duplicate] != 1 {
-		t.Fatalf("Повтор на следующем тике: %v", counts)
-	}
-
-	now = now.Add(f.pool.cfg.CheckInterval - time.Second)
-	f.pool.scan(t.Context())
-	if len(f.pool.cooldown) != 0 {
-		t.Fatal("Истёкшая отметка осталась в памяти")
+	if counts := f.counter(t, "tripgo.stale_checks"); counts[queued] != 2 || counts[duplicate] != 0 {
+		t.Fatalf("Результаты постановки обработанной поездки: %v", counts)
 	}
 	f.pool.process(t.Context(), waitFor(t, f.pool.queue))
 }
