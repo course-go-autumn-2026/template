@@ -1,8 +1,11 @@
 # Локальные файлы окружения: создаются tripgoctl, у каждого свои
 .env
 .tripgo/
+coverage.out
 
 # Сборка
 bin/
 
 .DS_Store
+
+.gocache
