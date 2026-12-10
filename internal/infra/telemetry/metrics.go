@@ -12,6 +12,7 @@ import (
 type TripMetrics struct {
 	created   metric.Int64Counter
 	completed metric.Int64Counter
+	saved     metric.Int64Counter
 }
 
 func NewTripMetrics(meter metric.Meter) (*TripMetrics, error) {
@@ -29,7 +30,14 @@ func NewTripMetrics(meter metric.Meter) (*TripMetrics, error) {
 		return nil, fmt.Errorf("create counter tripgo.trips.completed: %w", err)
 	}
 
-	return &TripMetrics{created: created, completed: completed}, nil
+	saved, err := meter.Int64Counter("tripgo.positions.saved",
+		metric.WithDescription("Saved trip positions"),
+		metric.WithUnit("{position}"))
+	if err != nil {
+		return nil, fmt.Errorf("create counter tripgo.positions.saved: %w", err)
+	}
+
+	return &TripMetrics{created: created, completed: completed, saved: saved}, nil
 }
 
 func (m *TripMetrics) TripCreated(ctx context.Context) {
@@ -38,6 +46,10 @@ func (m *TripMetrics) TripCreated(ctx context.Context) {
 
 func (m *TripMetrics) TripCompleted(ctx context.Context) {
 	m.completed.Add(ctx, 1)
+}
+
+func (m *TripMetrics) PositionSaved(ctx context.Context) {
+	m.saved.Add(ctx, 1)
 }
 
 // Показывает, сколько запросов обрабатывается прямо сейчас

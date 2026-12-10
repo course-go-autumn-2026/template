@@ -66,6 +66,7 @@ func TestHandlerGetTrip(t *testing.T) {
 		trip.StatusActive,
 		time.Date(2026, 11, 10, 9, 30, 0, 0, time.UTC),
 		nil,
+		nil,
 	)
 	path := "/api/v1/trips/" + tripID.String()
 

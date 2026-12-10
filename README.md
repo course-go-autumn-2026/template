@@ -10,6 +10,8 @@
   `/ready`, миграции, pgxpool, squirrel, собственный менеджер транзакций.
 - **ЛР2** — телеметрия: трейсы и метрики через OpenTelemetry, корреляция логов
   с трейсами, экспорт в коллектор.
+- **ЛР3** — координаты поездок, маршрут, сканер устаревших поездок, ограниченная
+  очередь, worker pool и HTTP-гейтвей в Push Service.
 
 ## Быстрый старт
 
@@ -77,7 +79,67 @@ Infra        даёт доступ к БД, кешам, брокерам и т.�
 — правится только `queries`, слой репозитория не трогается.
 
 Порядок шатдауна — обратный порядку сборки: `httpServer.Shutdown(ctx)` →
-закрытие пула БД → `telemetry.Shutdown` (flush), всё под `SHUTDOWN_TIMEOUT`.
+остановка сканера → drain очереди воркерами → закрытие Push-клиента и пула БД → `telemetry.Shutdown` (flush), всё под `SHUTDOWN_TIMEOUT`.
+
+## Опрос устаревших поездок
+
+Пока поездка активна, устройство присылает координаты в `POST /api/v1/trips/{tripId}/positions`. Если координат давно нет, сервис сам
+просит устройство прислать их через Push Service. Маршрут отдаёт `GET /api/v1/trips/{tripId}/positions`.
+
+Схема фонового опроса:
+
+```text
+time.Ticker (POSITION_CHECK_INTERVAL)
+        │
+        ▼
+Scanner ── ListStaleTrips(ctx, POSITION_STALE_AFTER) ── PostgreSQL
+        │
+        │ Enqueue без блокировки
+        ▼
+ограниченная очередь (POSITION_QUEUE_SIZE)
+        │
+        ▼
+POSITION_WORKERS воркеров
+        │
+        ▼
+internal/gateway/push ── POST /api/v1/push ── Push Service
+```
+
+На каждом тике сканер одним SQL-запросом выбирает активные поездки, у которых `COALESCE(last_position_at, started_at)` старше `POSITION_STALE_AFTER`. Условие по времени считается в PostgreSQL, порядок — от самых давно молчащих. Тики не накладываются: сканер — одна горутина и выполняет обход синхронно.
+
+Очередь дедуплицирует поездки: одна поездка не может находиться в ней дважды.
+Если координата пришла, пока задача ждала в очереди, задача отменяется и в Push
+Service не уходит. Воркеров фиксированное число, на задачу горутина не
+создаётся, вызов Push Service ограничен `PUSH_REQUEST_TIMEOUT`.
+
+При переполнении очереди задача не блокирует сканер:
+
+- поездка не ставится в очередь;
+- увеличивается `tripgo.stale_checks{result="dropped"}`;
+- пишется лог уровня `Warn`;
+- поездка не теряется — она останется в выборке на следующем тике.
+
+Метрики:
+
+| Метрика | Тип | Что показывает |
+|---|---|---|
+| `tripgo.positions.saved` | counter | сохранённые координаты |
+| `tripgo.stale_checks{result}` | counter | `queued`, `duplicate`, `dropped` |
+| `tripgo.position_requests.queue.size` | gauge | сколько задач ждёт в очереди |
+| `tripgo.position_requests.workers.active` | gauge | сколько воркеров занято |
+| `tripgo.position_requests{result}` | counter | `success`, `error`, `cancelled` |
+| `tripgo.position_requests.duration{result}` | histogram | длительность вызова Push Service |
+
+Параметры:
+
+| Переменная | По умолчанию | Описание |
+|---|---|---|
+| `POSITION_CHECK_INTERVAL` | `30s` | период сканера и пауза между повторными пушами |
+| `POSITION_STALE_AFTER` | `60s` | через сколько без координат поездка считается устаревшей |
+| `POSITION_WORKERS` | `4` | число воркеров |
+| `POSITION_QUEUE_SIZE` | `100` | ёмкость очереди |
+| `PUSH_HTTP_URL` | из `.env` | адрес Push Service |
+| `PUSH_REQUEST_TIMEOUT` | `1s` | таймаут одной попытки запроса координаты |
 
 ## Переменные окружения
 
@@ -106,6 +168,12 @@ Infra        даёт доступ к БД, кешам, брокерам и т.�
 | `OTEL_TRACES_SAMPLER` | сэмплирование трейсов |
 | `OTEL_TRACES_SAMPLER_ARG` | аргумент сэмплера |
 | `TELEMETRY_FLUSH_TIMEOUT` | бюджет финального flush телеметрии при шатдауне |
+| `POSITION_CHECK_INTERVAL` | период фонового сканера |
+| `POSITION_STALE_AFTER` | порог устаревания координат |
+| `POSITION_WORKERS` | число воркеров пула |
+| `POSITION_QUEUE_SIZE` | ёмкость очереди задач |
+| `PUSH_HTTP_URL` | адрес Push Service |
+| `PUSH_REQUEST_TIMEOUT` | таймаут запроса координаты |
 
 ## Makefile
 

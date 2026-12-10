@@ -2,6 +2,8 @@ package trip
 
 import "errors"
 
+const reasonNotEmpty = "must not be empty"
+
 var (
 	ErrValidation    = errors.New("validation error")
 	ErrTripNotFound  = errors.New("trip not found")

@@ -20,7 +20,7 @@ const (
 )
 
 func TestNew(t *testing.T) {
-	aggregate := New(nil, nil, nil, nil, slog.New(slog.NewJSONHandler(io.Discard, nil)))
+	aggregate := New(nil, nil, nil, nil, nil, nil, slog.New(slog.NewJSONHandler(io.Discard, nil)))
 
 	if aggregate == nil {
 		t.Fatal("New = nil, want handler")
@@ -233,5 +233,60 @@ func TestInvalidRequest(t *testing.T) {
 	}
 	if problem.Code != invalidRequestCode {
 		t.Errorf("problem code = %q, want invalid_request", problem.Code)
+	}
+}
+
+func TestStrictJSONBodyPositions(t *testing.T) {
+	discardLogger(t)
+
+	path := "/api/v1/trips/1f0a9c62-4a1c-4f2e-9d33-2a4bb0f0b111/positions"
+
+	tests := []struct {
+		name           string
+		body           string
+		wantNextCalled bool
+	}{
+		{
+			name:           "valid position body passes",
+			body:           `{"coordinates":{"latitude":59.93,"longitude":30.33},"recorded_at":"2026-11-30T12:00:00Z"}`,
+			wantNextCalled: true,
+		},
+		{
+			name: "unknown field rejected",
+			body: `{"coordinates":{"latitude":59.93,"longitude":30.33},"recorded_at":"2026-11-30T12:00:00Z","extra":1}`,
+		},
+		{
+			name: "missing coordinates rejected",
+			body: `{"recorded_at":"2026-11-30T12:00:00Z"}`,
+		},
+		{
+			name: "missing recorded_at rejected",
+			body: `{"coordinates":{"latitude":59.93,"longitude":30.33}}`,
+		},
+		{
+			name:           "out of range coordinates pass to domain validation",
+			body:           `{"coordinates":{"latitude":91,"longitude":30.33},"recorded_at":"2026-11-30T12:00:00Z"}`,
+			wantNextCalled: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			nextCalled := false
+			next := http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {
+				nextCalled = true
+			})
+
+			rec := httptest.NewRecorder()
+			req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(tt.body))
+			(&Handler{}).StrictJSONBody(next).ServeHTTP(rec, req)
+
+			if nextCalled != tt.wantNextCalled {
+				t.Errorf("next handler called = %t, want %t", nextCalled, tt.wantNextCalled)
+			}
+			if !tt.wantNextCalled && rec.Code != http.StatusBadRequest {
+				t.Errorf("status = %d, want %d", rec.Code, http.StatusBadRequest)
+			}
+		})
 	}
 }

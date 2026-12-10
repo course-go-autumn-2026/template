@@ -19,6 +19,7 @@ type dbTrip struct {
 	Status         string
 	StartedAt      time.Time
 	FinishedAt     *time.Time
+	LastPositionAt *time.Time
 }
 
 func (t dbTrip) toDomain() domain.Trip {
@@ -30,5 +31,6 @@ func (t dbTrip) toDomain() domain.Trip {
 		domain.Status(t.Status),
 		t.StartedAt,
 		t.FinishedAt,
+		t.LastPositionAt,
 	)
 }

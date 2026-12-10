@@ -33,6 +33,8 @@ func run() int {
 		return 1
 	}
 
+	app.Start()
+
 	serverErrors := make(chan error, 1)
 	app.Logger.Info("HTTP server is listening", "addr", cfg.HttpAddress)
 	go func() {

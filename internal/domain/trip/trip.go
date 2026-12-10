@@ -22,6 +22,7 @@ type Trip struct {
 	Status           Status
 	StartedAt        time.Time
 	FinishedAt       *time.Time
+	LastPositionAt   *time.Time
 }
 
 type Coordinates struct {
@@ -53,10 +54,10 @@ func NewTrip(
 
 func validateTrip(t Trip) error {
 	if t.UserID == uuid.Nil() {
-		return &ValidationError{Field: "user_id", Reason: "must not be empty"}
+		return &ValidationError{Field: "user_id", Reason: reasonNotEmpty}
 	}
 	if t.DriverID == uuid.Nil() {
-		return &ValidationError{Field: "driver_id", Reason: "must not be empty"}
+		return &ValidationError{Field: "driver_id", Reason: reasonNotEmpty}
 	}
 	if t.Price < 0 {
 		return &ValidationError{Field: "price", Reason: "must not be negative"}
@@ -89,6 +90,7 @@ func RestoreTrip(
 	status Status,
 	startedAt time.Time,
 	finishedAt *time.Time,
+	lastPositionAt *time.Time,
 ) Trip {
 	return Trip{
 		ID:               id,
@@ -100,6 +102,7 @@ func RestoreTrip(
 		Status:           status,
 		StartedAt:        startedAt,
 		FinishedAt:       finishedAt,
+		LastPositionAt:   lastPositionAt,
 	}
 }
 

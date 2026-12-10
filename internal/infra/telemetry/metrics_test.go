@@ -122,3 +122,24 @@ func TestHTTPMetricsUpDownCounter(t *testing.T) {
 	active, _ = gaugeByAttrs(t, reader, "http.server.active_requests")
 	wantValue(t, active, "http.request.method=POST;http.route=/api/v1/trips;", 0)
 }
+
+func TestTripMetricsPositionsSaved(t *testing.T) {
+	reader := sdkmetric.NewManualReader()
+	ctx := context.Background()
+
+	metrics, err := NewTripMetrics(sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader)).Meter("test"))
+	if err != nil {
+		t.Fatalf("NewTripMetrics: %v", err)
+	}
+
+	metrics.PositionSaved(ctx)
+	metrics.PositionSaved(ctx)
+
+	saved, ok := gaugeByAttrs(t, reader, "tripgo.positions.saved")
+	if !ok {
+		t.Fatal("tripgo.positions.saved was not reported")
+	}
+	if saved[""] != 2 {
+		t.Errorf("tripgo.positions.saved = %d, want 2", saved[""])
+	}
+}

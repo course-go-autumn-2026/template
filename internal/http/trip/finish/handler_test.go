@@ -68,6 +68,7 @@ func TestHandlerFinishTrip(t *testing.T) {
 		trip.StatusCompleted,
 		time.Date(2026, 11, 10, 9, 0, 0, 0, time.UTC),
 		&finishedAt,
+		nil,
 	)
 
 	tests := []struct {

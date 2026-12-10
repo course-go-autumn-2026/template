@@ -21,6 +21,7 @@ func TestRepositoryDelegation(t *testing.T) {
 		domain.StatusActive,
 		time.Date(2026, 11, 10, 10, 0, 0, 0, time.UTC),
 		nil,
+		nil,
 	)
 	dbErr := errors.New("storage failed")
 

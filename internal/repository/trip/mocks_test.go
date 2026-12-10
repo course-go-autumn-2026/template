@@ -12,6 +12,7 @@ package trip
 import (
 	context "context"
 	reflect "reflect"
+	time "time"
 	uuid "uuid"
 
 	trip "github.com/isOdin-l/HSE_GolangCourse.git/internal/domain/trip"
@@ -95,6 +96,21 @@ func (mr *MocksqlQueriesMockRecorder) GetTrip(ctx, id any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetTrip", reflect.TypeOf((*MocksqlQueries)(nil).GetTrip), ctx, id)
 }
 
+// GetTripForUpdate mocks base method.
+func (m *MocksqlQueries) GetTripForUpdate(ctx context.Context, id uuid.UUID) (trip.Trip, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetTripForUpdate", ctx, id)
+	ret0, _ := ret[0].(trip.Trip)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetTripForUpdate indicates an expected call of GetTripForUpdate.
+func (mr *MocksqlQueriesMockRecorder) GetTripForUpdate(ctx, id any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetTripForUpdate", reflect.TypeOf((*MocksqlQueries)(nil).GetTripForUpdate), ctx, id)
+}
+
 // InsertTrip mocks base method.
 func (m *MocksqlQueries) InsertTrip(ctx context.Context, t trip.Trip) error {
 	m.ctrl.T.Helper()
@@ -107,6 +123,21 @@ func (m *MocksqlQueries) InsertTrip(ctx context.Context, t trip.Trip) error {
 func (mr *MocksqlQueriesMockRecorder) InsertTrip(ctx, t any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InsertTrip", reflect.TypeOf((*MocksqlQueries)(nil).InsertTrip), ctx, t)
+}
+
+// InsertTripPosition mocks base method.
+func (m *MocksqlQueries) InsertTripPosition(ctx context.Context, position trip.Position) (trip.Position, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "InsertTripPosition", ctx, position)
+	ret0, _ := ret[0].(trip.Position)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// InsertTripPosition indicates an expected call of InsertTripPosition.
+func (mr *MocksqlQueriesMockRecorder) InsertTripPosition(ctx, position any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InsertTripPosition", reflect.TypeOf((*MocksqlQueries)(nil).InsertTripPosition), ctx, position)
 }
 
 // InsertTripStatusChange mocks base method.
@@ -123,6 +154,51 @@ func (mr *MocksqlQueriesMockRecorder) InsertTripStatusChange(ctx, event any) *go
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InsertTripStatusChange", reflect.TypeOf((*MocksqlQueries)(nil).InsertTripStatusChange), ctx, event)
 }
 
+// IsStaleTrip mocks base method.
+func (m *MocksqlQueries) IsStaleTrip(ctx context.Context, id uuid.UUID, staleAfter time.Duration) (bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "IsStaleTrip", ctx, id, staleAfter)
+	ret0, _ := ret[0].(bool)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// IsStaleTrip indicates an expected call of IsStaleTrip.
+func (mr *MocksqlQueriesMockRecorder) IsStaleTrip(ctx, id, staleAfter any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "IsStaleTrip", reflect.TypeOf((*MocksqlQueries)(nil).IsStaleTrip), ctx, id, staleAfter)
+}
+
+// ListStaleTrips mocks base method.
+func (m *MocksqlQueries) ListStaleTrips(ctx context.Context, staleAfter time.Duration) ([]trip.StaleTrip, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListStaleTrips", ctx, staleAfter)
+	ret0, _ := ret[0].([]trip.StaleTrip)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListStaleTrips indicates an expected call of ListStaleTrips.
+func (mr *MocksqlQueriesMockRecorder) ListStaleTrips(ctx, staleAfter any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListStaleTrips", reflect.TypeOf((*MocksqlQueries)(nil).ListStaleTrips), ctx, staleAfter)
+}
+
+// ListTripPositions mocks base method.
+func (m *MocksqlQueries) ListTripPositions(ctx context.Context, id uuid.UUID) ([]trip.Position, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListTripPositions", ctx, id)
+	ret0, _ := ret[0].([]trip.Position)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListTripPositions indicates an expected call of ListTripPositions.
+func (mr *MocksqlQueriesMockRecorder) ListTripPositions(ctx, id any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListTripPositions", reflect.TypeOf((*MocksqlQueries)(nil).ListTripPositions), ctx, id)
+}
+
 // UpdateTrip mocks base method.
 func (m *MocksqlQueries) UpdateTrip(ctx context.Context, t trip.Trip) error {
 	m.ctrl.T.Helper()
@@ -135,4 +211,18 @@ func (m *MocksqlQueries) UpdateTrip(ctx context.Context, t trip.Trip) error {
 func (mr *MocksqlQueriesMockRecorder) UpdateTrip(ctx, t any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateTrip", reflect.TypeOf((*MocksqlQueries)(nil).UpdateTrip), ctx, t)
+}
+
+// UpdateTripLastPosition mocks base method.
+func (m *MocksqlQueries) UpdateTripLastPosition(ctx context.Context, id uuid.UUID, recordedAt time.Time) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UpdateTripLastPosition", ctx, id, recordedAt)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// UpdateTripLastPosition indicates an expected call of UpdateTripLastPosition.
+func (mr *MocksqlQueriesMockRecorder) UpdateTripLastPosition(ctx, id, recordedAt any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateTripLastPosition", reflect.TypeOf((*MocksqlQueries)(nil).UpdateTripLastPosition), ctx, id, recordedAt)
 }

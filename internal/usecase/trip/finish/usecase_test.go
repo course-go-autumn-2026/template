@@ -28,6 +28,7 @@ func TestUseCaseFinish(t *testing.T) {
 		domain.StatusActive,
 		time.Date(2026, 11, 9, 9, 0, 0, 0, time.UTC),
 		nil,
+		nil,
 	)
 	completedTrip := activeTrip
 	completedTrip.Status = domain.StatusCompleted

@@ -87,7 +87,7 @@ func TestFinish(t *testing.T) {
 		return RestoreTrip(
 			uuid.NewV7(), uuid.NewV7(), uuid.NewV7(),
 			Coordinates{}, Coordinates{}, 1450,
-			status, startedAt, finishedAt,
+			status, startedAt, finishedAt, nil,
 		)
 	}
 

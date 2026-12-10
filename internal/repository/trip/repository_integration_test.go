@@ -147,6 +147,7 @@ func testTrip(id, userID, driverID uuid.UUID) trip.Trip {
 		trip.StatusActive,
 		time.Now().UTC().Truncate(time.Millisecond),
 		nil,
+		nil,
 	)
 }
 

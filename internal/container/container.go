@@ -8,10 +8,13 @@ import (
 	"net/http"
 
 	"github.com/isOdin-l/HSE_GolangCourse.git/internal/config"
+	"github.com/isOdin-l/HSE_GolangCourse.git/internal/gateway/push"
 	appHttp "github.com/isOdin-l/HSE_GolangCourse.git/internal/http"
 	tripCreate "github.com/isOdin-l/HSE_GolangCourse.git/internal/http/trip/create"
 	tripFinish "github.com/isOdin-l/HSE_GolangCourse.git/internal/http/trip/finish"
 	tripGet "github.com/isOdin-l/HSE_GolangCourse.git/internal/http/trip/get"
+	positionCreate "github.com/isOdin-l/HSE_GolangCourse.git/internal/http/trip/position/create"
+	positionList "github.com/isOdin-l/HSE_GolangCourse.git/internal/http/trip/position/list"
 	tripReady "github.com/isOdin-l/HSE_GolangCourse.git/internal/http/trip/ready"
 	"github.com/isOdin-l/HSE_GolangCourse.git/internal/infra/postgres"
 	"github.com/isOdin-l/HSE_GolangCourse.git/internal/infra/postgres/transaction"
@@ -22,7 +25,10 @@ import (
 	usecaseTripCreate "github.com/isOdin-l/HSE_GolangCourse.git/internal/usecase/trip/create"
 	usecaseTripFinish "github.com/isOdin-l/HSE_GolangCourse.git/internal/usecase/trip/finish"
 	usecaseTripGet "github.com/isOdin-l/HSE_GolangCourse.git/internal/usecase/trip/get"
+	usecasePositionList "github.com/isOdin-l/HSE_GolangCourse.git/internal/usecase/trip/position/list"
+	usecasePositionSave "github.com/isOdin-l/HSE_GolangCourse.git/internal/usecase/trip/position/save"
 	usecaseTripReady "github.com/isOdin-l/HSE_GolangCourse.git/internal/usecase/trip/ready"
+	"github.com/isOdin-l/HSE_GolangCourse.git/internal/worker/positions"
 )
 
 const (
@@ -33,8 +39,10 @@ type App struct {
 	Logger     *slog.Logger
 	HTTPServer *http.Server
 
-	telemetry *telemetry.Telemetry
-	database  *postgres.Database
+	telemetry  *telemetry.Telemetry
+	database   *postgres.Database
+	positions  *positions.Pool
+	pushClient *push.Client
 }
 
 func New(ctx context.Context, cfg config.Config) (*App, error) {
@@ -49,6 +57,7 @@ func New(ctx context.Context, cfg config.Config) (*App, error) {
 	}
 
 	meter := tel.MeterProvider.Meter(meterName)
+	tracer := tel.TracerProvider.Tracer(meterName)
 
 	tripMetrics, err := telemetry.NewTripMetrics(meter)
 	if err != nil {
@@ -59,6 +68,18 @@ func New(ctx context.Context, cfg config.Config) (*App, error) {
 	if err != nil {
 		return nil, fmt.Errorf("init http metrics: %w", err)
 	}
+
+	positionQueue, err := positions.NewQueue(cfg.QueueSize, cfg.CheckInterval)
+	if err != nil {
+		return nil, fmt.Errorf("init position queue: %w", err)
+	}
+
+	positionMetrics, err := telemetry.NewPositionMetrics(meter, positionQueue.Size)
+	if err != nil {
+		return nil, fmt.Errorf("init position metrics: %w", err)
+	}
+
+	pushClient := push.New(cfg.PushURL, cfg.PushRequestTimeout, tel.TracerProvider)
 
 	database, err := postgres.New(ctx, &cfg.DbConfig,
 		postgres.WithOtel(tel.TracerProvider, tel.MeterProvider))
@@ -73,10 +94,42 @@ func New(ctx context.Context, cfg config.Config) (*App, error) {
 	sqlQueries := queries.New(database, cfg.QueryTimeout)
 	repo := repoTrip.New(database, sqlQueries)
 
+	scanner, err := positions.NewScanner(
+		repo,
+		positionQueue,
+		positionMetrics,
+		eventLog,
+		cfg.CheckInterval,
+		cfg.StaleAfter,
+		nil,
+		tracer,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("init position scanner: %w", err)
+	}
+
+	positionPool, err := positions.NewPool(
+		scanner,
+		positionQueue,
+		pushClient,
+		repo,
+		positionMetrics,
+		eventLog,
+		cfg.Workers,
+		cfg.PushRequestTimeout,
+		cfg.StaleAfter,
+		tracer,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("init position worker pool: %w", err)
+	}
+
 	// UseCases
 	createTrips := usecaseTripCreate.New(repo, txManager, tripMetrics, eventLog)
 	finishTrips := usecaseTripFinish.New(repo, txManager, tripMetrics, eventLog)
 	getTrips := usecaseTripGet.New(repo)
+	savePosition := usecasePositionSave.New(repo, txManager, tripMetrics, eventLog, positionQueue)
+	listPositions := usecasePositionList.New(repo)
 	readyUseCase := usecaseTripReady.New(repo)
 
 	// Handlers
@@ -84,6 +137,8 @@ func New(ctx context.Context, cfg config.Config) (*App, error) {
 		tripCreate.New(createTrips),
 		tripGet.New(getTrips),
 		tripFinish.New(finishTrips),
+		positionCreate.New(savePosition),
+		positionList.New(listPositions),
 		tripReady.New(readyUseCase, eventLog),
 		log,
 	)
@@ -97,13 +152,22 @@ func New(ctx context.Context, cfg config.Config) (*App, error) {
 		HTTPServer: httpServer,
 		telemetry:  tel,
 		database:   database,
+		positions:  positionPool,
+		pushClient: pushClient,
 	}, nil
+}
+
+// Запуск фоновых компонентов: сканера и пула воркеров
+func (a *App) Start() {
+	a.positions.Start()
 }
 
 func (a *App) GracefulShutdown(ctx context.Context) error {
 	errs := make([]error, 0, 3)
 	errs = append(errs, a.HTTPServer.Shutdown(ctx))
+	errs = append(errs, a.positions.Shutdown(ctx))
 
+	a.pushClient.Close()
 	a.database.Close()
 
 	errs = append(errs, a.telemetry.Shutdown())

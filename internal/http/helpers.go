@@ -6,6 +6,8 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strings"
+	"time"
 	"uuid"
 
 	"github.com/isOdin-l/HSE_GolangCourse.git/internal/http/domainerror"
@@ -16,38 +18,69 @@ const tripsPath = "/api/v1/trips"
 
 func (h *Handler) StrictJSONBody(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost || r.URL.Path != tripsPath {
+		if r.Method != http.MethodPost {
 			next.ServeHTTP(w, r)
 			return
 		}
 
-		body, err := io.ReadAll(r.Body)
-		if err != nil {
-			h.InvalidRequest(w, r, err)
-			return
-		}
-		r.Body = io.NopCloser(bytes.NewReader(body))
-
-		dec := json.NewDecoder(bytes.NewReader(body))
-		dec.DisallowUnknownFields()
-
-		var probe tripRequest
-		if err := dec.Decode(&probe); err != nil {
-			h.InvalidRequest(w, r, err)
-			return
-		}
-		if dec.More() {
-			h.InvalidRequest(w, r, errors.New("unexpected trailing data"))
-			return
-		}
-
-		if err := validateTripData(probe); err != nil {
-			h.InvalidRequest(w, r, err)
+		switch {
+		case r.URL.Path == tripsPath:
+			var probe tripRequest
+			if err := decodeStrictBody(r, &probe); err != nil {
+				h.InvalidRequest(w, r, err)
+				return
+			}
+			if err := validateTripData(probe); err != nil {
+				h.InvalidRequest(w, r, err)
+				return
+			}
+		case isPositionPath(r.URL.Path):
+			var probe positionRequest
+			if err := decodeStrictBody(r, &probe); err != nil {
+				h.InvalidRequest(w, r, err)
+				return
+			}
+			if err := validatePositionData(probe); err != nil {
+				h.InvalidRequest(w, r, err)
+				return
+			}
+		default:
+			next.ServeHTTP(w, r)
 			return
 		}
 
 		next.ServeHTTP(w, r)
 	})
+}
+
+func decodeStrictBody(r *http.Request, dst any) error {
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		return err
+	}
+	r.Body = io.NopCloser(bytes.NewReader(body))
+
+	dec := json.NewDecoder(bytes.NewReader(body))
+	dec.DisallowUnknownFields()
+
+	if err := dec.Decode(dst); err != nil {
+		return err
+	}
+	if dec.More() {
+		return errors.New("unexpected trailing data")
+	}
+
+	return nil
+}
+
+func isPositionPath(path string) bool {
+	if !strings.HasPrefix(path, tripsPath+"/") || !strings.HasSuffix(path, "/positions") {
+		return false
+	}
+
+	middle := strings.TrimSuffix(strings.TrimPrefix(path, tripsPath+"/"), "/positions")
+
+	return middle != "" && !strings.Contains(middle, "/")
 }
 
 type coordinatesRequest struct {
@@ -61,6 +94,22 @@ type tripRequest struct {
 	StartPoint *coordinatesRequest `json:"start_point"`
 	EndPoint   *coordinatesRequest `json:"end_point"`
 	Price      *int64              `json:"price"`
+}
+
+type positionRequest struct {
+	Coordinates *coordinatesRequest `json:"coordinates"`
+	RecordedAt  *time.Time          `json:"recorded_at"`
+}
+
+func validatePositionData(p positionRequest) error {
+	if p.Coordinates == nil || p.Coordinates.Latitude == nil || p.Coordinates.Longitude == nil {
+		return errors.New("coordinates with latitude and longitude are required")
+	}
+	if p.RecordedAt == nil {
+		return errors.New("recorded_at is required")
+	}
+
+	return nil
 }
 
 func validateTripData(b tripRequest) error {
